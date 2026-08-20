@@ -1,0 +1,615 @@
+{
+  "experiment_name": "experiment_A_20260819_182305",
+  "category": "A",
+  "timestamp": "2026-08-19T18:23:05.671004",
+  "models_used": [
+    "Контур: Kilo + правила контура (локальная vLLM)"
+  ],
+  "tasks_count": 15,
+  "runs_per_task": 1,
+  "task_results": [
+    {
+      "task_id": "A10",
+      "task_name": "Вставка в отсортированный массив",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Контур: Kilo + правила контура (локальная vLLM)",
+      "context_loaded": false,
+      "context_objects": [],
+      "context_analysis_cost": 0.0,
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\n```1c\nФункция ОбъединитьИОтсортировать(Исходный, Новые)\n\n    Результат = Новый Массив;\n    \n    Для каждого Знач Из Исходный Цикл\n        Результат.Добавить(Знач);\n    КонецЦикла;\n    \n    Для каждого Знач Из Новые Цикл\n        Результат.Добавить(Знач);\n    КонецЦикла;\n    \n    Результат.Сортировать();\n    \n    Возврат Результат;\n\nКонецФункции\n```",
+          "response_hash": "892e4ac7435438380e8d5d984de5848918c76b1f1369286364815481db1a5858",
+          "tokens_input": 48299,
+          "tokens_output": 612,
+          "tokens_total": 48911,
+          "elapsed_time": 16.36041569709778,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "892e4ac7435438380e8d5d984de5848918c76b1f1369286364815481db1a5858",
+        "most_common_count": 1,
+        "hashes": [
+          "892e4ac7435438380e8d5d984de5848918c76b1f1369286364815481db1a5858"
+        ]
+      },
+      "total_tokens": 48911,
+      "total_cost": 0.0,
+      "avg_time": 16.36
+    },
+    {
+      "task_id": "A11",
+      "task_name": "Рабочие дни между датами",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Контур: Kilo + правила контура (локальная vLLM)",
+      "context_loaded": false,
+      "context_objects": [],
+      "context_analysis_cost": 0.0,
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\n```bsl\nФункция КолРабочихДней(НачПериода, КонПериода, МассивПраздников)\n\t\n\tЕсли КонПериода < НачПериода Тогда\n\t\tВозврат 0;\n\tКонецЕсли;\n\t\n\tСч = 0;\n\tДата = НачПериода;\n\t\n\tПока Дата <= КонПериода Цикл\n\t\tДН = ДеньНедели(Дата);\n\t\t\n\t\tЕсли ДН <> 6 и ДН <> 7 и МассивПраздников.Найти(Дата) = -1 Тогда\n\t\t\tСч = Сч + 1;\n\t\tКонецЕсли;\n\t\t\n\t\tДата = Дата + 1;\n\tКонецЦикла;\n\t\n\tВозврат Сч;\n\t\nКонецФункции\n```",
+          "response_hash": "89e84dfc186d137753282eaaa8101eb0dce941d5e25b6b8d0c62ac9b6c496423",
+          "tokens_input": 48292,
+          "tokens_output": 1154,
+          "tokens_total": 49446,
+          "elapsed_time": 20.173046588897705,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "89e84dfc186d137753282eaaa8101eb0dce941d5e25b6b8d0c62ac9b6c496423",
+        "most_common_count": 1,
+        "hashes": [
+          "89e84dfc186d137753282eaaa8101eb0dce941d5e25b6b8d0c62ac9b6c496423"
+        ]
+      },
+      "total_tokens": 49446,
+      "total_cost": 0.0,
+      "avg_time": 20.173
+    },
+    {
+      "task_id": "A12",
+      "task_name": "Убрать все вхождения значения",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Контур: Kilo + правила контура (локальная vLLM)",
+      "context_loaded": false,
+      "context_objects": [],
+      "context_analysis_cost": 0.0,
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\n```bsl\nФункция УдалитьЗначенияИзМассива(ИсхМассив, Значение) Экспорт\n    НовыйМассив = Новый Массив;\n    Для Каждого Элемент Из ИсхМассив Цикл\n        Если Не Элемент = Значение Тогда\n            НовыйМассив.Добавить(Элемент);\n        КонецЕсли;\n    КонецЦикла;\n    Возврат НовыйМассив;\nКонецФункции\n```",
+          "response_hash": "eb161ba966225874a87ede75245bf8b1a76b58048ea0ad349df72365d8fccb27",
+          "tokens_input": 48262,
+          "tokens_output": 370,
+          "tokens_total": 48632,
+          "elapsed_time": 14.287612676620483,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "eb161ba966225874a87ede75245bf8b1a76b58048ea0ad349df72365d8fccb27",
+        "most_common_count": 1,
+        "hashes": [
+          "eb161ba966225874a87ede75245bf8b1a76b58048ea0ad349df72365d8fccb27"
+        ]
+      },
+      "total_tokens": 48632,
+      "total_cost": 0.0,
+      "avg_time": 14.288
+    },
+    {
+      "task_id": "A13",
+      "task_name": "Максимальная сумма подмассива",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Контур: Kilo + правила контура (локальная vLLM)",
+      "context_loaded": false,
+      "context_objects": [],
+      "context_analysis_cost": 0.0,
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\n```1c\nФункция МаксСуммаПодмассива(МассивЧисел) Экспорт\n\t\n\tЕсли МассивЧисло.Количество() = 0 Тогда\n\t\tВозврат 0;\n\tКонецЕсли;\n\t\n\tМаксСумма = ПустаяСтрока();\n\tТекущаяСумма = 0;\n\t\n\tДля Каждого Элемент Из МассивЧисел Цикл\n\t\tТекущаяСумма = ТекущаяСумма + Элемент;\n\t\t\n\t\tЕсли МаксСумма = ПустаяСтрока() Или ТекущаяСумма > МаксСумма Тогда\n\t\t\tМаксСумма = ТекущаяСумма;\n\t\tКонецЕсли;\n\t\t\n\t\tЕсли ТекущаяСумма < 0 Тогда\n\t\t\tТекущаяСумма = 0;\n\t\tКонецЕсли;\n\tКонецЦикла;\n\t\n\tВозврат МаксСумма;\n\t\nКонецФункции\n```",
+          "response_hash": "6e900253574acb4cd596c5ee7135d105756222b357592326e186dda4684a2d23",
+          "tokens_input": 48304,
+          "tokens_output": 359,
+          "tokens_total": 48663,
+          "elapsed_time": 14.203209161758423,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "6e900253574acb4cd596c5ee7135d105756222b357592326e186dda4684a2d23",
+        "most_common_count": 1,
+        "hashes": [
+          "6e900253574acb4cd596c5ee7135d105756222b357592326e186dda4684a2d23"
+        ]
+      },
+      "total_tokens": 48663,
+      "total_cost": 0.0,
+      "avg_time": 14.203
+    },
+    {
+      "task_id": "A14",
+      "task_name": "Развернуть порядок слов",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Контур: Kilo + правила контура (локальная vLLM)",
+      "context_loaded": false,
+      "context_objects": [],
+      "context_analysis_cost": 0.0,
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\n```bsl\nФункция ПеревернутьСлова(Текст)\n    \n    Текст = СтрЗаменить(Текст, Симвы(ВК), \" \");\n    \n    Пока СтрНайти(Текст, \"  \") > 0 Цикл\n        Текст = СтрЗаменить(Текст, \"  \", \" \");\n    КонецЦикла;\n    \n    Текст = СтрОбрезать(Текст);\n    \n    Если Текст = \"\" Тогда\n        Возврат \"\";\n    КонецЕсли;\n    \n    М = Новый Массив();\n    \n    Пока СтрНайти(Текст, \" \") > 0 Цикл\n        М.Добавить(Лев(Текст, СтрНайти(Текст, \" \") - 1));\n        Текст = Сред(Текст, СтрНайти(Текст, \" \") + 1);\n    КонецЦикла;\n    М.Добавить(Текст);\n    \n    Рез = \"\";\n    Для инд = М.Количество() - 1 По 0 Цикл\n        Если Рез = \"\" Тогда\n            Рез = М[инд];\n        Иначе\n            Рез = Рез + \" \" + М[инд];\n        КонецЕсли;\n    КонецЦикла;\n    \n    Возврат Рез;\n    \nКонецФункции\n```",
+          "response_hash": "fc83045b52b0b062ef33067fb6ec8dfae90a67a2a68b27122b7a2bbc64923702",
+          "tokens_input": 48309,
+          "tokens_output": 2981,
+          "tokens_total": 51290,
+          "elapsed_time": 37.141947507858276,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "fc83045b52b0b062ef33067fb6ec8dfae90a67a2a68b27122b7a2bbc64923702",
+        "most_common_count": 1,
+        "hashes": [
+          "fc83045b52b0b062ef33067fb6ec8dfae90a67a2a68b27122b7a2bbc64923702"
+        ]
+      },
+      "total_tokens": 51290,
+      "total_cost": 0.0,
+      "avg_time": 37.142
+    },
+    {
+      "task_id": "A15",
+      "task_name": "Возведение в степень по модулю",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Контур: Kilo + правила контура (локальная vLLM)",
+      "context_loaded": false,
+      "context_objects": [],
+      "context_analysis_cost": 0.0,
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\n```bsl\nФункция СтепеньПоМодулю(Основание, Показатель, Модуль)\n\t\n\tЕсли Модуль = 1 Тогда\n\t\tВозврат 0;\n\tКонецЕсли;\n\t\n\tЕсли Показатель = 0 Тогда\n\t\tВозврат 1;\n\tКонецЕсли;\n\t\n\tРезультат = 1;\n\tОснование = Остаток(Основание, Модуль);\n\t\n\tПока Показатель > 0 Цикл\n\t\tЕсли Остаток(Показатель, 2) <> 0 Тогда\n\t\t\tРезультат = Остаток(Результат * Основание, Модуль);\n\t\tКонецЕсли;\n\t\t\n\t\tОснование = Остаток(Основание * Основание, Модуль);\n\t\tПоказатель = Цел(Показатель / 2);\n\tКонецЦикла;\n\t\n\tВозврат Результат;\nКонецФункции\n```",
+          "response_hash": "4ea84bf3efce8c134b90b94adb1f6c6667d5e567663d022eddc1cbb213985fda",
+          "tokens_input": 48342,
+          "tokens_output": 770,
+          "tokens_total": 49112,
+          "elapsed_time": 17.231773614883423,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "4ea84bf3efce8c134b90b94adb1f6c6667d5e567663d022eddc1cbb213985fda",
+        "most_common_count": 1,
+        "hashes": [
+          "4ea84bf3efce8c134b90b94adb1f6c6667d5e567663d022eddc1cbb213985fda"
+        ]
+      },
+      "total_tokens": 49112,
+      "total_cost": 0.0,
+      "avg_time": 17.232
+    },
+    {
+      "task_id": "A1",
+      "task_name": "Группировка таблицы значений",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Контур: Kilo + правила контура (локальная vLLM)",
+      "context_loaded": false,
+      "context_objects": [],
+      "context_analysis_cost": 0.0,
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\n```1c\nФункция ГруппироватьТаблицуЗначений(ТЗ, ИмяКолонкиГруппировки, ИмяКолонкиСуммирования) Экспорт\n    \n    ТЗИтоги = Новый ТаблицаЗначений;\n    ТЗИтоги.Колонки.Добавить(ИмяКолонкиГруппировки);\n    ТЗИтоги.Колонки.Добавить(\"Сумма\", Новый ОписаниеТипа(\"Число\"));\n    \n    СпрГрупп = Новый СортированныйГруппировки;\n    \n    Для каждого Стр Из ТЗ Цикл\n        ЗначГрупп = Стр[ИмяКолонкиГруппировки];\n        ЗначСумма = Стр[ИмяКолонкиСуммирования];\n        \n        Групп = СпрГрупп.Найти(ЗначГрупп, ИмяКолонкиГруппировки);\n        Если Групп = Неопределено Тогда\n            НоваяГруппировка = СпрГрупп.Добавить();\n            НоваяГруппировка.ИмяГруппировки = ИмяКолонкиГруппировки;\n            НоваяГруппировка.Значение = ЗначГрупп;\n            НоваяГруппировка.Сумма = ЗначСумма;\n        Иначе\n            Групп.Сумма = Групп.Сумма + ЗначСумма;\n        КонецЕсли;\n    КонецЦикла;\n    \n    Для каждого Групп Из СпрГрупп Цикл\n        НоваяСтр = ТЗИтоги.Добавить();\n        НоваяСтр[ИмяКолонкиГруппировки] = Групп.Значение;\n        НоваяСтр.Сумма = Групп.Сумма;\n    КонецЦикла;\n    \n    Возврат ТЗИтоги;\n    \nКонецФункции\n```",
+          "response_hash": "ea0cc2ac4d202e267d0ec0ad00ecc1db8b6147e19dbf57d01807a9ee5804567a",
+          "tokens_input": 48255,
+          "tokens_output": 495,
+          "tokens_total": 48750,
+          "elapsed_time": 13.57973599433899,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "ea0cc2ac4d202e267d0ec0ad00ecc1db8b6147e19dbf57d01807a9ee5804567a",
+        "most_common_count": 1,
+        "hashes": [
+          "ea0cc2ac4d202e267d0ec0ad00ecc1db8b6147e19dbf57d01807a9ee5804567a"
+        ]
+      },
+      "total_tokens": 48750,
+      "total_cost": 0.0,
+      "avg_time": 13.58
+    },
+    {
+      "task_id": "A2",
+      "task_name": "Уникальные элементы массива",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Контур: Kilo + правила контура (локальная vLLM)",
+      "context_loaded": false,
+      "context_objects": [],
+      "context_analysis_cost": 0.0,
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\n```bsl\nФункция ВыделитьУникальные(ИсходныйМассив)\n    \n    Результат = Новый Массив;\n    Счетчик = 0;\n    \n    Для каждого Элемент Из ИсходныйМашин Цикл\n        \n        Найден = Ложь;\n        Для к = 0 По Результат.Длина() - 1 Цикл\n            Если Результат[к] = Элемент Тогда\n                Найден = Истина;\n                Прервать;\n            КонецЕсли;\n        КонецЦикла;\n        \n        Если НЕ Найден Тогда\n            Результат.Вставить(Элемент);\n        КонецЕсли;\n        \n    КонецЦикла;\n    \n    Возврат Результат;\n    \nКонецФункции\n```",
+          "response_hash": "6a0460129c9778542c84bd6b78a21b31b1bbb7429c698823d209eb66bd10de5f",
+          "tokens_input": 48239,
+          "tokens_output": 581,
+          "tokens_total": 48820,
+          "elapsed_time": 13.116894245147705,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "6a0460129c9778542c84bd6b78a21b31b1bbb7429c698823d209eb66bd10de5f",
+        "most_common_count": 1,
+        "hashes": [
+          "6a0460129c9778542c84bd6b78a21b31b1bbb7429c698823d209eb66bd10de5f"
+        ]
+      },
+      "total_tokens": 48820,
+      "total_cost": 0.0,
+      "avg_time": 13.117
+    },
+    {
+      "task_id": "A3",
+      "task_name": "Объединение пересекающихся интервалов",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Контур: Kilo + правила контура (локальная vLLM)",
+      "context_loaded": false,
+      "context_objects": [],
+      "context_analysis_cost": 0.0,
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\n```1c\nФункция ОбъединитьИнтервалы(Интервалы) Экспорт\n    \n    Результат = Новый Массив;\n    \n    Если Интервалы.Количество() = 0 Тогда\n        Возврат Результат;\n    КонецЕсли;\n    \n    // Сортировка по началу\n    МассивДляСортировки = Новый Массив;\n    Для каждого интервал Из Интервалы Цикл\n        МассивДляСортировки.Добавить(интервал);\n    КонецЦикла;\n    МассивДляСортировки.Сортировать();\n    \n    Результат.Добавить(МассивДляСортировки[0]);\n    \n    Для инд = 1 По МассивДляСортировки.Количество() - 1 Цикл\n        Текущий = МассивДляСортировки[инд];\n        Предыдущий = Результат[Результат.Количество() - 1];\n        \n        Если Текущий[0] <= Предыдущий[1] Тогда\n            // Пересекающийся или соприкасающийся — объединяем\n            Если Текущий[1] > Предыдущий[1] Тогда\n                Предыдущий[1] = Текущий[1];\n            КонецЕсли;\n        Иначе\n            Результат.Добавить(Текущий);\n        КонецЕсли;\n    КонецЦикла;\n    \n    Возврат Результат;\n\nКонецФункции\n```",
+          "response_hash": "1d897c1eacbead729bbbcd8e8d65b3d519d22b43428d19b938560aef897fe3ae",
+          "tokens_input": 48306,
+          "tokens_output": 571,
+          "tokens_total": 48877,
+          "elapsed_time": 14.745739936828613,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "1d897c1eacbead729bbbcd8e8d65b3d519d22b43428d19b938560aef897fe3ae",
+        "most_common_count": 1,
+        "hashes": [
+          "1d897c1eacbead729bbbcd8e8d65b3d519d22b43428d19b938560aef897fe3ae"
+        ]
+      },
+      "total_tokens": 48877,
+      "total_cost": 0.0,
+      "avg_time": 14.746
+    },
+    {
+      "task_id": "A4",
+      "task_name": "Скользящее среднее",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Контур: Kilo + правила контура (локальная vLLM)",
+      "context_loaded": false,
+      "context_objects": [],
+      "context_analysis_cost": 0.0,
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\n```1c\nФункция СкользящиеСредние(ИсхМассив, Окно)\n\n\tРез = Новый Массив();\n\n\tЕсли Окно > ИсхМассив.Количество() Или Окно < 1 Тогда\n\t\tВозврат Рез;\n\tКонецЕсли;\n\n\tДля i = 0 По ИсхМассив.Количество() - Окно Цикл\n\t\tСум = 0;\n\t\tДля j = 0 По Окно - 1 Цикл\n\t\t\tСум = Сум + ИсхМассив[i + j];\n\t\tКонецЦикла;\n\t\tРез.Добавить(Сум / Окно);\n\tКонецЦикла;\n\n\tВозврат Рез;\n\nКонецФункции\n```",
+          "response_hash": "9da1a0377cf89bf93a7b9df0b13f886f2b8dc08e38419a56ef383f30f92c9985",
+          "tokens_input": 48269,
+          "tokens_output": 550,
+          "tokens_total": 48819,
+          "elapsed_time": 13.780351400375366,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "9da1a0377cf89bf93a7b9df0b13f886f2b8dc08e38419a56ef383f30f92c9985",
+        "most_common_count": 1,
+        "hashes": [
+          "9da1a0377cf89bf93a7b9df0b13f886f2b8dc08e38419a56ef383f30f92c9985"
+        ]
+      },
+      "total_tokens": 48819,
+      "total_cost": 0.0,
+      "avg_time": 13.78
+    },
+    {
+      "task_id": "A5",
+      "task_name": "Частота слов",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Контур: Kilo + правила контура (локальная vLLM)",
+      "context_loaded": false,
+      "context_objects": [],
+      "context_analysis_cost": 0.0,
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\n```bsl\nФункция ПодсчитатьСлова(Текст)\n    \n    Символы = \",.!:;\"\"'()-/?@#%&*+=<>{}[]\\\\\";\n    \n    Для Н = 1 По СтрДлина(Символы) Цикл\n        Текст = СтрЗаменить(Текст, Символы[Н], \" \");\n    КонецЦикла;\n    \n    Массив = СтрРазделить(Текст, \" \");\n    \n    Результат = Новый Структура;\n    \n    Для Каждого Слово Из Массив Цикл\n        Слово = Обрезать(СокрЛ(СокрП(Слово)));\n        Если ПустаяСтрока(Слово) Тогда\n            Продолжить;\n        КонецЕсли;\n        \n        Слово = СтрЗаменить(Слово, Синоним, \" \", \"Вверх\");\n        \n        Ключ = strtolower(Слово);\n        Если Результат.Вложить(Ключ, \"\") Тогда\n            Результат.Значение(Ключ) = Результат.Значение(Ключ) + 1;\n        Иначе\n            Результат.Вставить(Ключ, 1);\n        КонецЕсли;\n    КонецЦикла;\n    \n    Возврат Результат;\n    \nКонецФункции\n```",
+          "response_hash": "9b7140ea8d4b22652ff8eaed9189d1eccbd66435599e9c83de5450cba320116c",
+          "tokens_input": 48262,
+          "tokens_output": 2032,
+          "tokens_total": 50294,
+          "elapsed_time": 27.99262261390686,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "9b7140ea8d4b22652ff8eaed9189d1eccbd66435599e9c83de5450cba320116c",
+        "most_common_count": 1,
+        "hashes": [
+          "9b7140ea8d4b22652ff8eaed9189d1eccbd66435599e9c83de5450cba320116c"
+        ]
+      },
+      "total_tokens": 50294,
+      "total_cost": 0.0,
+      "avg_time": 27.993
+    },
+    {
+      "task_id": "A6",
+      "task_name": "Расстояние Левенштейна",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Контур: Kilo + правила контура (локальная vLLM)",
+      "context_loaded": false,
+      "context_objects": [],
+      "context_analysis_cost": 0.0,
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\n```bsl\nФункция РасстояниеЛевенштейна(Стр1, Стр2)\n\n\tДл1 = СтрДлина(Стр1);\n\tДл2 = СтрДлина(Стр2);\n\n\tДп = Новый Массив;\n\tДля и = 0 По Дл1 Цикл\n\t\tСтрОсн = Новый Массив;\n\t\tДля j = 0 По Дл2 Цикл\n\t\t\tСтрОсн.Добавить(0);\n\t\tКонецЦикла;\n\t\tДп.Добавить(СтрОсн);\n\tКонецЦикла;\n\n\tДля и = 0 По Дл1 Цикл\n\t\tДп[и][0] = и;\n\tКонецЦикла;\n\n\tДля j = 0 По Дл2 Цикл\n\t\tДп[0][j] = j;\n\tКонецЦикла;\n\n\tДля и = 1 По Дл1 Цикл\n\t\tДля j = 1 По Дл2 Цикл\n\t\t\tСтоимость = ?(Символ(Стр1, и) = Символ(Стр2, j), 0, 1);\n\t\t\tДп[и][j] = Мин(Мин(Дп[и-1][j-1] + Стоимость, Дп[и-1][j] + 1), Дп[и][j-1] + 1);\n\t\tКонецЦикла;\n\tКонецЦикла;\n\n\tВозврат Дп[Дл1][Дл2];\n\nКонецФункции\n```",
+          "response_hash": "593da1c8a84343f3b09ac5dae97e3ac9f1b39a70d480942866b8f49d00479295",
+          "tokens_input": 48236,
+          "tokens_output": 1752,
+          "tokens_total": 49988,
+          "elapsed_time": 24.60267186164856,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "593da1c8a84343f3b09ac5dae97e3ac9f1b39a70d480942866b8f49d00479295",
+        "most_common_count": 1,
+        "hashes": [
+          "593da1c8a84343f3b09ac5dae97e3ac9f1b39a70d480942866b8f49d00479295"
+        ]
+      },
+      "total_tokens": 49988,
+      "total_cost": 0.0,
+      "avg_time": 24.603
+    },
+    {
+      "task_id": "A7",
+      "task_name": "RLE-сжатие строки",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Контур: Kilo + правила контура (локальная vLLM)",
+      "context_loaded": false,
+      "context_objects": [],
+      "context_analysis_cost": 0.0,
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\n```1C\nФункция RLEСжать(ИсходнаяСтрока) Экспорт\n    \n    Если ИсходнаяСтрока = Неопределено ИЛИ ПустаяСтрока(ИсходнаяСтрока) Тогда\n        Возврат \"\";\n    КонецЕсли;\n    \n    Результат = Новый ТекстовыйДокумент;\n    ТекущийСимвол = Лев(ИсходнаяСтрока, 1);\n    Счётчик = 1;\n    ДлинаСтроки = СтрДлина(ИсходнаяСтрока);\n    \n    Для И = 2 По ДлинаСтроки Цикл\n        СледующийСимвол = Сред(ИсходнаяСтрока, И, 1);\n        Если СледующийСимвол = ТекущийСимвол Тогда\n            Счётчик = Счётчик + 1;\n        Иначе\n            Результат.ДобавитьСтроку(ТекущийСимвол + СокрЛП(Счётчик));\n            ТекущийСимвол = СледующийСимвол;\n            Счётчик = 1;\n        КонецЕсли;\n    КонецЦикла;\n    \n    Результат.ДобавитьСтроку(ТекущийСимвол + СокрЛП(Счётчик));\n    \n    Возврат Результат.ПолучитьТекст(\"\");\n    \nКонецФункции\n```",
+          "response_hash": "720f83deaece9d46be231a397eb2c4081d203a1da2210d641fb95bded5375abf",
+          "tokens_input": 48285,
+          "tokens_output": 433,
+          "tokens_total": 48718,
+          "elapsed_time": 12.053234100341797,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "720f83deaece9d46be231a397eb2c4081d203a1da2210d641fb95bded5375abf",
+        "most_common_count": 1,
+        "hashes": [
+          "720f83deaece9d46be231a397eb2c4081d203a1da2210d641fb95bded5375abf"
+        ]
+      },
+      "total_tokens": 48718,
+      "total_cost": 0.0,
+      "avg_time": 12.053
+    },
+    {
+      "task_id": "A8",
+      "task_name": "Проверка анаграмм",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Контур: Kilo + правила контура (локальная vLLM)",
+      "context_loaded": false,
+      "context_objects": [],
+      "context_analysis_cost": 0.0,
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\n```1C\nФункция ЯвляютсяАнаграммами(Стр1, Стр2) Экспорт\n\t\n\tСтр1 = СтрЗаменить(СтрНрег(Стр1), \" \", \"\");\n\tСтр2 = СтрЗаменить(СтрНрег(Стр2), \" \", \"\");\n\t\n\tЕсли Длина(Стр1) <> Длина(Стр2) Тогда\n\t\tВозврат Ложь;\n\tКонецЕсли;\n\t\n\tСимволы1 = Новый Соответствие;\n\tСимволы2 = Новый Соответствие;\n\t\n\tДля а = 1 по Длина(Стр1) Цикл\n\t\tС = Сред(Стр1, а, 1);\n\t\tЕсли НЕ Символы1.СодержитЗначение(С) Тогда\n\t\t\tСимволы1.Вставить(С, 0);\n\t\tКонецЕсли;\n\t\tСимволы1[С] = Символы1[С] + 1;\n\t\t\n\t\tС = Сред(Стр2, а, 1);\n\t\tЕсли НЕ Символы2.СодержитЗначение(С) Тогда\n\t\t\tСимволы2.Вставить(С, 0);\n\t\tКонецЕсли;\n\t\tСимволы2[С] = Символы2[С] + 1;\n\tКонецЦикла;\n\t\n\tДля каждого КВ из Символы1 Цикл\n\t\tЕсли Символы2.СодержитЗначение(КВ.Ключ) = Ложь Тогда\n\t\t\tВозврат Ложь;\n\t\tКонецЕсли;\n\t\tЕсли Символы2[КВ.Ключ] <> КВ.Значение Тогда\n\t\t\tВозврат Ложь;\n\t\tКонецЕсли;\n\tКонецЦикла;\n\t\n\tВозврат Истина;\n\t\nКонецФункции\n```\n\nЕщё проще — через сортировку символов:\n\n```1C\nФункция ЯвляютсяАнаграммами(Стр1, Стр2) Экспорт\n\t\n\tСтр1 = СтрЗаменить(СтрНрег(Стр1), \" \", \"\");\n\tСтр2 = СтрЗаменить(СтрНрег(Стр2), \" \", \"\");\n\t\n\tЕсли Длина(Стр1) <> Длина(Стр2) Тогда\n\t\tВозврат Ложь;\n\tКонецЕсли;\n\t\n\tВозврат ОтсортироватьСтроку(Стр1) = ОтсортироватьСтроку(Стр2);\n\t\nКонецФункции\n\nФункция ОтсортироватьСтроку(Стр)\n\t\n\tСтрРез = \"\";\n\tМассив = Новый Массив;\n\t\n\tДля а = 1 по Длина(Стр) Цикл\n\t\tМассив.Добавить(Сред(Стр, а, 1));\n\tКонецЦикла;\n\t\n\tМассив.Упорядочить();\n\t\n\tДля каждого С из Массив Цикл\n\t\tСтрРез = СтрРез + С;\n\tКонецЦикла;\n\t\n\tВозврат СтрРез;\n\t\nКонецФункции\n```",
+          "response_hash": "dd80eccdd7055a3278ab42b1a3b0da83f1b2617d46cb7c251d426b08dcb1b113",
+          "tokens_input": 48252,
+          "tokens_output": 848,
+          "tokens_total": 49100,
+          "elapsed_time": 15.519371747970581,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "dd80eccdd7055a3278ab42b1a3b0da83f1b2617d46cb7c251d426b08dcb1b113",
+        "most_common_count": 1,
+        "hashes": [
+          "dd80eccdd7055a3278ab42b1a3b0da83f1b2617d46cb7c251d426b08dcb1b113"
+        ]
+      },
+      "total_tokens": 49100,
+      "total_cost": 0.0,
+      "avg_time": 15.519
+    },
+    {
+      "task_id": "A9",
+      "task_name": "Простые числа до границы",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Контур: Kilo + правила контура (локальная vLLM)",
+      "context_loaded": false,
+      "context_objects": [],
+      "context_analysis_cost": 0.0,
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\n```bsl\nФункция ПростыеЧисла(Граница)\n\t\n\tЕсли Граница < 2 Тогда\n\t\tВозврат Новый Массив();\n\tКонецЕсли;\n\t\n\tОтмечено = Новый Массив();\n\tОтмечено.Добавить();\n\tОтмечено.Добавить();\n\t\n\tДля i = 2 По Граница Цикл\n\t\tОтмечено.Добавить(Истина);\n\tКонецЦикла;\n\t\n\tДля i = 2; i * i <= Граница; i = i + 1 Цикл\n\t\tЕсли Отмечено[i] Тогда\n\t\t\tДля j = i * i; j <= Граница; j = j + i Цикл\n\t\t\t\tОтмечено[j] = Ложь;\n\t\t\tКонецЦикла;\n\t\tКонецЕсли;\n\tКонецЦикла;\n\t\n\tРезультат = Новый Массив();\n\t\n\tДля i = 2 По Граница Цикл\n\t\tЕсли Отмечено[i] Тогда\n\t\t\tРезультат.Добавить(i);\n\t\tКонецЕсли;\n\tКонецЦикла;\n\t\n\tВозврат Результат;\n\t\nКонецФункции\n```",
+          "response_hash": "546366ffe5bd36564b7871324263ab22abdf526b566040efeb8c912b092a9bcb",
+          "tokens_input": 48255,
+          "tokens_output": 776,
+          "tokens_total": 49031,
+          "elapsed_time": 13.661549091339111,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "546366ffe5bd36564b7871324263ab22abdf526b566040efeb8c912b092a9bcb",
+        "most_common_count": 1,
+        "hashes": [
+          "546366ffe5bd36564b7871324263ab22abdf526b566040efeb8c912b092a9bcb"
+        ]
+      },
+      "total_tokens": 49031,
+      "total_cost": 0.0,
+      "avg_time": 13.662
+    }
+  ],
+  "total_tokens": 738451,
+  "total_cost": 0.0,
+  "total_time": 0.0
+}

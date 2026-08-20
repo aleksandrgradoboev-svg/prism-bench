@@ -1,0 +1,615 @@
+{
+  "experiment_name": "experiment_A_20260814_145732",
+  "category": "A",
+  "timestamp": "2026-08-14T15:03:55.679035",
+  "models_used": [
+    "Qwen3.6-35B-A3B fp8 (локальная vLLM)"
+  ],
+  "tasks_count": 15,
+  "runs_per_task": 1,
+  "task_results": [
+    {
+      "task_id": "A10",
+      "task_name": "Вставка в отсортированный массив",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Qwen3.6-35B-A3B fp8 (локальная vLLM)",
+      "context_loaded": false,
+      "context_objects": [],
+      "context_analysis_cost": 0.0,
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\n```1c\nФункция ОбъединитьИОтсортировать(ИсходныйМассив, НовыеЗначения) Экспорт\n    Результат = ИсходныйМассив.Объединить(НовыеЗначения);\n    Результат.Сортировать(НаправлениеСортировки.Возраст);\n    Возврат Результат;\nКонецФункции\n```",
+          "response_hash": "eeb9b636c5531627cc1d9632f0de0ff8450778932e11d70d7033848a50f27892",
+          "tokens_input": 193,
+          "tokens_output": 3345,
+          "tokens_total": 3538,
+          "elapsed_time": 33.71685433387756,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "eeb9b636c5531627cc1d9632f0de0ff8450778932e11d70d7033848a50f27892",
+        "most_common_count": 1,
+        "hashes": [
+          "eeb9b636c5531627cc1d9632f0de0ff8450778932e11d70d7033848a50f27892"
+        ]
+      },
+      "total_tokens": 3538,
+      "total_cost": 0.0,
+      "avg_time": 33.717
+    },
+    {
+      "task_id": "A11",
+      "task_name": "Рабочие дни между датами",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Qwen3.6-35B-A3B fp8 (локальная vLLM)",
+      "context_loaded": false,
+      "context_objects": [],
+      "context_analysis_cost": 0.0,
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\n```1c\nФункция ПолучитьКоличествоРабочихДней(ДатаНачала, ДатаКонца, МассивПраздников) Экспорт\n    Если ДатаКонца < ДатаНачала Тогда\n        Возврат 0;\n    КонецЕсли;\n\n    ДатаН = НачалоДня(ДатаНачала);\n    ДатаК = КонецДня(ДатаКонца);\n\n    Количество = 0;\n    ТекущаяДата = ДатаН;\n    Пока ТекущаяДата <= ДатаК Цикл\n        Если ДеньНедели(ТекущаяДата) <= 5 Тогда\n            Праздник = Ложь;\n            Для Каждого П Из МассивПраздников Цикл\n                Если НачалоДня(П) = НачалоДня(ТекущаяДата) Тогда\n                    Праздник = Истина;\n                    Прервать;\n                КонецЕсли;\n            КонецЦикла;\n            Если Праздник = Ложь Тогда\n                Количество = Количество + 1;\n            КонецЕсли;\n        КонецЕсли;\n        ТекущаяДата = НачалоДня(ТекущаяДата + 1);\n    КонецЦикла;\n\n    Возврат Количество;\nКонецФункции\n```",
+          "response_hash": "af55e758d768a44ae36dba5c7745ecf4c001b999604e2bd89813dd2189c8d9e0",
+          "tokens_input": 186,
+          "tokens_output": 4632,
+          "tokens_total": 4818,
+          "elapsed_time": 46.23269271850586,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "af55e758d768a44ae36dba5c7745ecf4c001b999604e2bd89813dd2189c8d9e0",
+        "most_common_count": 1,
+        "hashes": [
+          "af55e758d768a44ae36dba5c7745ecf4c001b999604e2bd89813dd2189c8d9e0"
+        ]
+      },
+      "total_tokens": 4818,
+      "total_cost": 0.0,
+      "avg_time": 46.233
+    },
+    {
+      "task_id": "A12",
+      "task_name": "Убрать все вхождения значения",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Qwen3.6-35B-A3B fp8 (локальная vLLM)",
+      "context_loaded": false,
+      "context_objects": [],
+      "context_analysis_cost": 0.0,
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\nФункция УдалитьЭлементыИзМассива(ИсходныйМассив, ЗначениеДляУдаления) Экспорт\n    НовыйМассив = Новый Массив;\n    Для Каждого Элемент Из ИсходныйМассив Цикл\n        Если Элемент <> ЗначениеДляУдаления Тогда\n            НовыйМассив.Добавить(Элемент);\n        КонецЕсли;\n    КонецЦикла;\n    Возврат НовыйМассив;\nКонецФункции",
+          "response_hash": "f2d159a31b5d1cdd7f50f671a660552d8d06b24dd41ad1fa3cd9d467744e175b",
+          "tokens_input": 156,
+          "tokens_output": 1801,
+          "tokens_total": 1957,
+          "elapsed_time": 17.30787944793701,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "f2d159a31b5d1cdd7f50f671a660552d8d06b24dd41ad1fa3cd9d467744e175b",
+        "most_common_count": 1,
+        "hashes": [
+          "f2d159a31b5d1cdd7f50f671a660552d8d06b24dd41ad1fa3cd9d467744e175b"
+        ]
+      },
+      "total_tokens": 1957,
+      "total_cost": 0.0,
+      "avg_time": 17.308
+    },
+    {
+      "task_id": "A13",
+      "task_name": "Максимальная сумма подмассива",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Qwen3.6-35B-A3B fp8 (локальная vLLM)",
+      "context_loaded": false,
+      "context_objects": [],
+      "context_analysis_cost": 0.0,
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\n```1c\nФункция МаксСуммаПодмассива(Числа) Экспорт\n    Если Числа.Количество() = 0 Тогда\n        Возврат 0;\n    КонецЕсли;\n\n    МаксСумма = Числа[0];\n    ТекущаяСумма = 0;\n\n    Для Каждого Число Из Числа Цикл\n        ТекущаяСумма = Макс(ТекущаяСумма + Число, Число);\n        МаксСумма = Макс(МаксСумма, ТекущаяСумма);\n    КонецЦикла;\n\n    Возврат МаксСумма;\nКонецФункции\n```",
+          "response_hash": "8bcba461269e2c84b1b8bf6604007b200dd11996b72afe6a9a929a9d72496a8b",
+          "tokens_input": 198,
+          "tokens_output": 3883,
+          "tokens_total": 4081,
+          "elapsed_time": 39.00809860229492,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "8bcba461269e2c84b1b8bf6604007b200dd11996b72afe6a9a929a9d72496a8b",
+        "most_common_count": 1,
+        "hashes": [
+          "8bcba461269e2c84b1b8bf6604007b200dd11996b72afe6a9a929a9d72496a8b"
+        ]
+      },
+      "total_tokens": 4081,
+      "total_cost": 0.0,
+      "avg_time": 39.008
+    },
+    {
+      "task_id": "A14",
+      "task_name": "Развернуть порядок слов",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Qwen3.6-35B-A3B fp8 (локальная vLLM)",
+      "context_loaded": false,
+      "context_objects": [],
+      "context_analysis_cost": 0.0,
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\n```1c\nФункция ПеревернутьСлова(ИсходнаяСтрока) Экспорт\n\tЕсли ПустаяСтрока(СтрЗаменить(ИсходнаяСтрока, \" \", \"\")) Тогда\n\t\tВозврат \"\";\n\tКонецЕсли;\n\n\tМассивСлов = СтрРазделить(ИсходнаяСтрока, \" \", , Истина);\n\tЕсли МассивСлов.Количество() = 0 Тогда\n\t\tВозврат \"\";\n\tКонецЕсли;\n\n\tМассивОбратный = Новый Массив;\n\tДля Индекс = МассивСлов.Количество() - 1 По 0 Шаг -1 Цикл\n\t\tМассивОбратный.Добавить(МассивСлов[Индекс]);\n\tКонецЦикла;\n\n\tВозврат СтрСоединить(МассивОбратный, \" \");\nКонецФункции\n```",
+          "response_hash": "48b5271d94c894c8e78d787d08b8c1065421f866483151abadba29d2af0554f2",
+          "tokens_input": 203,
+          "tokens_output": 3990,
+          "tokens_total": 4193,
+          "elapsed_time": 40.04637598991394,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "48b5271d94c894c8e78d787d08b8c1065421f866483151abadba29d2af0554f2",
+        "most_common_count": 1,
+        "hashes": [
+          "48b5271d94c894c8e78d787d08b8c1065421f866483151abadba29d2af0554f2"
+        ]
+      },
+      "total_tokens": 4193,
+      "total_cost": 0.0,
+      "avg_time": 40.046
+    },
+    {
+      "task_id": "A15",
+      "task_name": "Возведение в степень по модулю",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Qwen3.6-35B-A3B fp8 (локальная vLLM)",
+      "context_loaded": false,
+      "context_objects": [],
+      "context_analysis_cost": 0.0,
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\n```1c\nФункция СтепеньПоМодулю(Основание, Показатель, Модуль) Экспорт\n    Если Модуль = 1 Тогда\n        Возврат 0;\n    КонецЕсли;\n    \n    Результат = 1;\n    База = Остаток(Основание, Модуль);\n    \n    Пока Показатель > 0 Цикл\n        Если Остаток(Показатель, 2) <> 0 Тогда\n            Результат = Остаток(Результат * База, Модуль);\n        КонецЕсли;\n        \n        Показатель = Цел(Показатель / 2);\n        База = Остаток(База * База, Модуль);\n    КонецЦикла;\n    \n    Возврат Результат;\nКонецФункции\n```",
+          "response_hash": "9330a79712854b3bf319c19e2783b6ff94907a483bb625b87743b6f0d6fa7092",
+          "tokens_input": 236,
+          "tokens_output": 4477,
+          "tokens_total": 4713,
+          "elapsed_time": 43.3495306968689,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "9330a79712854b3bf319c19e2783b6ff94907a483bb625b87743b6f0d6fa7092",
+        "most_common_count": 1,
+        "hashes": [
+          "9330a79712854b3bf319c19e2783b6ff94907a483bb625b87743b6f0d6fa7092"
+        ]
+      },
+      "total_tokens": 4713,
+      "total_cost": 0.0,
+      "avg_time": 43.35
+    },
+    {
+      "task_id": "A1",
+      "task_name": "Группировка таблицы значений",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Qwen3.6-35B-A3B fp8 (локальная vLLM)",
+      "context_loaded": false,
+      "context_objects": [],
+      "context_analysis_cost": 0.0,
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\n```bsl\nФункция ГруппироватьТаблицуЗначений(ТЗ, ИмяКолонкиГруппировки, ИмяКолонкиСуммы) Экспорт\n    ТЗРезультат = ТЗ.Копия();\n    ТЗРезультат.Свернуть(ИмяКолонкиГруппировки, ИмяКолонкиСуммы, \"Сумма\");\n    Возврат ТЗРезультат;\nКонецФункции\n```",
+          "response_hash": "5bc824cb940e284a64c3170c771e954ca8f734609dc328cd44c6bc0c6350700d",
+          "tokens_input": 149,
+          "tokens_output": 3162,
+          "tokens_total": 3311,
+          "elapsed_time": 30.925347089767456,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "5bc824cb940e284a64c3170c771e954ca8f734609dc328cd44c6bc0c6350700d",
+        "most_common_count": 1,
+        "hashes": [
+          "5bc824cb940e284a64c3170c771e954ca8f734609dc328cd44c6bc0c6350700d"
+        ]
+      },
+      "total_tokens": 3311,
+      "total_cost": 0.0,
+      "avg_time": 30.925
+    },
+    {
+      "task_id": "A2",
+      "task_name": "Уникальные элементы массива",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Qwen3.6-35B-A3B fp8 (локальная vLLM)",
+      "context_loaded": false,
+      "context_objects": [],
+      "context_analysis_cost": 0.0,
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\nФункция УникальныеЭлементы(Массив) Экспорт\n    Результат = Новый Массив;\n    Для Каждого Элемент Из Массив Цикл\n        Если Результат.Найти(Элемент) = -1 Тогда\n            Результат.Добавить(Элемент);\n        КонецЕсли;\n    КонецЦикла;\n    Возврат Результат;\nКонецФункции",
+          "response_hash": "0c15fe7d1b550e64a3a78369db36a5f69e715a9650c2179fdf8421ac75fec67b",
+          "tokens_input": 133,
+          "tokens_output": 1645,
+          "tokens_total": 1778,
+          "elapsed_time": 15.856049060821533,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "0c15fe7d1b550e64a3a78369db36a5f69e715a9650c2179fdf8421ac75fec67b",
+        "most_common_count": 1,
+        "hashes": [
+          "0c15fe7d1b550e64a3a78369db36a5f69e715a9650c2179fdf8421ac75fec67b"
+        ]
+      },
+      "total_tokens": 1778,
+      "total_cost": 0.0,
+      "avg_time": 15.856
+    },
+    {
+      "task_id": "A3",
+      "task_name": "Объединение пересекающихся интервалов",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Qwen3.6-35B-A3B fp8 (локальная vLLM)",
+      "context_loaded": false,
+      "context_objects": [],
+      "context_analysis_cost": 0.0,
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\nФункция ОбъединитьИнтервалы(Интервалы) Экспорт\n    Если Интервалы.Количество() = 0 Тогда\n        Возврат Новый Массив;\n    КонецЕсли;\n\n    Интервалы.Сортировать(СравнитьИнтервалы);\n\n    Результат = Новый Массив;\n    ТекущийИнтервал = Интервалы[0];\n    Результат.Добавить(ТекущийИнтервал);\n\n    Для Индекс = 1 По Интервалы.Количество() - 1 Цикл\n        СледующийИнтервал = Интервалы[Индекс];\n\n        Если ТекущийИнтервал[1] >= СледующийИнтервал[0] Тогда\n            Если СледующийИнтервал[1] > ТекущийИнтервал[1] Тогда\n                ТекущийИнтервал[1] = СледующийИнтервал[1];\n            КонецЕсли;\n        Иначе\n            ТекущийИнтервал = СледующийИнтервал;\n            Результат.Добавить(ТекущийИнтервал);\n        КонецЕсли;\n    КонецЦикла;\n\n    Возврат Результат;\nКонецФункции\n\nФункция СравнитьИнтервалы(Левый, Правый)\n    Если Левый[0] < Правый[0] Тогда\n        Возврат -1;\n    ИначеЕсли Левый[0] > Правый[0] Тогда\n        Возврат 1;\n    Иначе\n        Возврат 0;\n    КонецЕсли;\nКонецФункции",
+          "response_hash": "3d00f6dc36535dc382d6019f7572e6e4fdd5175f864fce9c16adccfd720bf08e",
+          "tokens_input": 200,
+          "tokens_output": 1817,
+          "tokens_total": 2017,
+          "elapsed_time": 17.628870487213135,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "3d00f6dc36535dc382d6019f7572e6e4fdd5175f864fce9c16adccfd720bf08e",
+        "most_common_count": 1,
+        "hashes": [
+          "3d00f6dc36535dc382d6019f7572e6e4fdd5175f864fce9c16adccfd720bf08e"
+        ]
+      },
+      "total_tokens": 2017,
+      "total_cost": 0.0,
+      "avg_time": 17.629
+    },
+    {
+      "task_id": "A4",
+      "task_name": "Скользящее среднее",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Qwen3.6-35B-A3B fp8 (локальная vLLM)",
+      "context_loaded": false,
+      "context_objects": [],
+      "context_analysis_cost": 0.0,
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\n```1c\nФункция СкользящаяСредняя(МассивЧисел, РазмерОкна) Экспорт\n    Если РазмерОкна < 1 ИЛИ РазмерОкна > МассивЧисел.Количество() Тогда\n        Возврат Новый Массив;\n    КонецЕсли;\n\n    Результат = Новый Массив;\n    Для Сч = 0 По МассивЧисел.Количество() - РазмерОкна Цикл\n        Сумма = 0;\n        Для ОкноСч = 0 По РазмерОкна - 1 Цикл\n            Сумма = Сумма + МассивЧисел[Сч + ОкноСч];\n        КонецЦикла;\n        Результат.Добавить(Сумма / РазмерОкна);\n    КонецЦикла;\n\n    Возврат Результат;\nКонецФункции\n```",
+          "response_hash": "b795cdd19e99e6de06cfcf4fdfb43e68a76adebb26fc9bff71f930076e628d74",
+          "tokens_input": 163,
+          "tokens_output": 2808,
+          "tokens_total": 2971,
+          "elapsed_time": 27.228928327560425,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "b795cdd19e99e6de06cfcf4fdfb43e68a76adebb26fc9bff71f930076e628d74",
+        "most_common_count": 1,
+        "hashes": [
+          "b795cdd19e99e6de06cfcf4fdfb43e68a76adebb26fc9bff71f930076e628d74"
+        ]
+      },
+      "total_tokens": 2971,
+      "total_cost": 0.0,
+      "avg_time": 27.229
+    },
+    {
+      "task_id": "A5",
+      "task_name": "Частота слов",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Qwen3.6-35B-A3B fp8 (локальная vLLM)",
+      "context_loaded": false,
+      "context_objects": [],
+      "context_analysis_cost": 0.0,
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\nФункция ПодсчитатьЧастотуСлов(Текст)\n    Результат = Новый Структура;\n    Текст = СокрЛП(Текст);\n    Если Текст = \"\" Тогда\n        Возврат Результат;\n    КонецЕсли;\n\n    Пунктуация = \". , ! ? ; : \"\" ' ( ) [ ] { } - — – / \\ @ # $ % ^ & * _ + = < > ~\";\n    Для Каждого Символ Из Пунктуация Цикл\n        Текст = СтрЗаменить(Текст, Символ, \" \");\n    КонецЦикла;\n\n    Текст = НижнийРегистр(Текст);\n    МассивСлов = СтрРазделить(Текст, \" \");\n\n    Для Каждого Слово Из МассивСлов Цикл\n        Слово = СокрЛП(Слово);\n        Если Слово <> \"\" Тогда\n            Если Результат.Содержит(Слово) Тогда\n                Результат.Вставить(Слово, Результат[Слово] + 1);\n            Иначе\n                Результат.Вставить(Слово, 1);\n            КонецЕсли;\n        КонецЕсли;\n    КонецЦикла;\n\n    Возврат Результат;\nКонецФункции",
+          "response_hash": "e72dc81c949633eca9cf1e4391b9b0e6c205dcbd5ef1e92bb60e2f85a274da71",
+          "tokens_input": 156,
+          "tokens_output": 4344,
+          "tokens_total": 4500,
+          "elapsed_time": 29.946022510528564,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "e72dc81c949633eca9cf1e4391b9b0e6c205dcbd5ef1e92bb60e2f85a274da71",
+        "most_common_count": 1,
+        "hashes": [
+          "e72dc81c949633eca9cf1e4391b9b0e6c205dcbd5ef1e92bb60e2f85a274da71"
+        ]
+      },
+      "total_tokens": 4500,
+      "total_cost": 0.0,
+      "avg_time": 29.946
+    },
+    {
+      "task_id": "A6",
+      "task_name": "Расстояние Левенштейна",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Qwen3.6-35B-A3B fp8 (локальная vLLM)",
+      "context_loaded": false,
+      "context_objects": [],
+      "context_analysis_cost": 0.0,
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\n```1c\nФункция ВычислитьРасстояниеЛевенштейна(Строка1, Строка2) Экспорт\n    Длина1 = СтрДлина(Строка1);\n    Длина2 = СтрДлина(Строка2);\n\n    Матрица = Новый Массив;\n    Для i = 0 По Длина1 Цикл\n        СтрокаМатрицы = Новый Массив;\n        Для j = 0 По Длина2 Цикл\n            СтрокаМатрицы.Добавить(0);\n        КонецЦикла;\n        Матрица.Добавить(СтрокаМатрицы);\n    КонецЦикла;\n\n    Для i = 0 По Длина1 Цикл\n        Матрица[i][0] = i;\n    КонецЦикла;\n\n    Для j = 0 По Длина2 Цикл\n        Матрица[0][j] = j;\n    КонецЦикла;\n\n    Для i = 1 По Длина1 Цикл\n        Для j = 1 По Длина2 Цикл\n            Стоимость = ?(Строка1[i] = Строка2[j], 0, 1);\n            Удаление = Матрица[i - 1][j] + 1;\n            Вставка = Матрица[i][j - 1] + 1;\n            Замена = Матрица[i - 1][j - 1] + Стоимость;\n            Матрица[i][j] = Мин(Удаление, Вставка, Замена);\n        КонецЦикла;\n    КонецЦикла;\n\n    Возврат Матрица[Длина1][Длина2];\nКонецФункции\n```",
+          "response_hash": "86defa270b64be64628e9e844e3b76f23f95ba52b36badda480a22766d56f591",
+          "tokens_input": 130,
+          "tokens_output": 4397,
+          "tokens_total": 4527,
+          "elapsed_time": 42.85587954521179,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "86defa270b64be64628e9e844e3b76f23f95ba52b36badda480a22766d56f591",
+        "most_common_count": 1,
+        "hashes": [
+          "86defa270b64be64628e9e844e3b76f23f95ba52b36badda480a22766d56f591"
+        ]
+      },
+      "total_tokens": 4527,
+      "total_cost": 0.0,
+      "avg_time": 42.856
+    },
+    {
+      "task_id": "A7",
+      "task_name": "RLE-сжатие строки",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Qwen3.6-35B-A3B fp8 (локальная vLLM)",
+      "context_loaded": false,
+      "context_objects": [],
+      "context_analysis_cost": 0.0,
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\n```1c\nФункция RLEСжать(ИсходнаяСтрока)\n    Если СтрДлина(ИсходнаяСтрока) = 0 Тогда\n        Возврат \"\";\n    КонецЕсли;\n\n    Результат = \"\";\n    ТекущийСимвол = СтрПолучитьСтроку(ИсходнаяСтрока, 1);\n    Счетчик = 1;\n\n    Для Индекс = 2 По СтрДлина(ИсходнаяСтрока) Цикл\n        Текущий = СтрПолучитьСтроку(ИсходнаяСтрока, Индекс);\n        Если Текущий = ТекущийСимвол Тогда\n            Счетчик = Счетчик + 1;\n        Иначе\n            Результат = Результат + ТекущийСимвол + СтрЧислоВСтроку(Счетчик);\n            ТекущийСимвол = Текущий;\n            Счетчик = 1;\n        КонецЕсли;\n    КонецЦикла;\n\n    Результат = Результат + ТекущийСимвол + СтрЧислоВСтроку(Счетчик);\n    Возврат Результат;\nКонецФункции\n```",
+          "response_hash": "8bd2100ed125b40fda490135b6fed9b5adbbb3963e104f2e9f2a8a09bbeaa5e7",
+          "tokens_input": 178,
+          "tokens_output": 3884,
+          "tokens_total": 4062,
+          "elapsed_time": 38.691421031951904,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "8bd2100ed125b40fda490135b6fed9b5adbbb3963e104f2e9f2a8a09bbeaa5e7",
+        "most_common_count": 1,
+        "hashes": [
+          "8bd2100ed125b40fda490135b6fed9b5adbbb3963e104f2e9f2a8a09bbeaa5e7"
+        ]
+      },
+      "total_tokens": 4062,
+      "total_cost": 0.0,
+      "avg_time": 38.691
+    },
+    {
+      "task_id": "A8",
+      "task_name": "Проверка анаграмм",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Qwen3.6-35B-A3B fp8 (локальная vLLM)",
+      "context_loaded": false,
+      "context_objects": [],
+      "context_analysis_cost": 0.0,
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\n```1c\nФункция ЯвляетсяАнаграммой(Строка1, Строка2)\n    Строка1 = СтрЗаменить(Нрег(Строка1), \" \", \"\");\n    Строка2 = СтрЗаменить(Нрег(Строка2), \" \", \"\");\n    \n    Если СтрДлина(Строка1) <> СтрДлина(Строка2) Тогда\n        Возврат Ложь;\n    КонецЕсли;\n    \n    Если СтрДлина(Строка1) = 0 Тогда\n        Возврат Истина;\n    КонецЕсли;\n    \n    Счетчик = Новый СловарьЗначений;\n    \n    Для Инд = 1 По СтрДлина(Строка1) Цикл\n        Символ = СтрПолучитьСтроку(Строка1, Инд, 1);\n        Если Счетчик.Получить(Символ) = Неопределено Тогда\n            Счетчик.Установить(Символ, 1);\n        Иначе\n            Счетчик.Установить(Символ, Счетчик.Получить(Символ) + 1);\n        КонецЕсли;\n    КонецЦикла;\n    \n    Для Инд = 1 По СтрДлина(Строка2) Цикл\n        Символ = СтрПолучитьСтроку(Строка2, Инд, 1);\n        Если Счетчик.Получить(Символ) = Неопределено Тогда\n            Возврат Ложь;\n        КонецЕсли;\n        Счетчик.Установить(Символ, Счетчик.Получить(Символ) - 1);\n    КонецЦикла;\n    \n    Для Каждого Элемент Из Счетчик Цикл\n        Если Элемент.Значение <> 0 Тогда\n            Возврат Ложь;\n        КонецЕсли;\n    КонецЦикла;\n    \n    Возврат Истина;\nКонецФункции\n```",
+          "response_hash": "95891fd63ad70c6c1ae244c193d96640f2b9f1a6b676c01da7c0cb7c0e673376",
+          "tokens_input": 146,
+          "tokens_output": 5854,
+          "tokens_total": 6000,
+          "elapsed_time": 48.95778131484985,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "95891fd63ad70c6c1ae244c193d96640f2b9f1a6b676c01da7c0cb7c0e673376",
+        "most_common_count": 1,
+        "hashes": [
+          "95891fd63ad70c6c1ae244c193d96640f2b9f1a6b676c01da7c0cb7c0e673376"
+        ]
+      },
+      "total_tokens": 6000,
+      "total_cost": 0.0,
+      "avg_time": 48.958
+    },
+    {
+      "task_id": "A9",
+      "task_name": "Простые числа до границы",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Qwen3.6-35B-A3B fp8 (локальная vLLM)",
+      "context_loaded": false,
+      "context_objects": [],
+      "context_analysis_cost": 0.0,
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\n```1c\nФункция ПолучитьПростыеЧисла(Граница) Экспорт\n    Если Граница < 2 Тогда\n        Возврат Новый Массив;\n    КонецЕсли;\n\n    МассивФлагов = Новый Массив;\n    Для к = 0 По Граница Цикл\n        МассивФлагов.Добавить(Истина);\n    КонецЦикла;\n\n    МассивФлагов[0] = Ложь;\n    МассивФлагов[1] = Ложь;\n\n    Для i = 2 По Цел(Корень(Граница)) Цикл\n        Если МассивФлагов[i] Тогда\n            Для j = i * i По Граница Шаг i Цикл\n                МассивФлагов[j] = Ложь;\n            КонецЦикла;\n        КонецЕсли;\n    КонецЦикла;\n\n    Результат = Новый Массив;\n    Для k = 2 По Граница Цикл\n        Если МассивФлагов[k] Тогда\n            Результат.Добавить(k);\n        КонецЕсли;\n    КонецЦикла;\n\n    Возврат Результат;\nКонецФункции\n```",
+          "response_hash": "9dd1bb61106adeec29742ff242cdc6ba998fb025134d850ea792b0ae922e414f",
+          "tokens_input": 149,
+          "tokens_output": 3574,
+          "tokens_total": 3723,
+          "elapsed_time": 35.18247961997986,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "9dd1bb61106adeec29742ff242cdc6ba998fb025134d850ea792b0ae922e414f",
+        "most_common_count": 1,
+        "hashes": [
+          "9dd1bb61106adeec29742ff242cdc6ba998fb025134d850ea792b0ae922e414f"
+        ]
+      },
+      "total_tokens": 3723,
+      "total_cost": 0.0,
+      "avg_time": 35.182
+    }
+  ],
+  "total_tokens": 56189,
+  "total_cost": 0.0,
+  "total_time": 0.0
+}
