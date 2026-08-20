@@ -323,8 +323,13 @@ class GenerationRunner:
 
         # доставка метаданных для B задаётся изданием (edition.context)
         context_text = ""
-        if category == "B":
-            ctx = self._gather_context(task, entry, adapter, context_mode)
+        journal = None
+        if category in ("B", "T"):  # НАША T: метаданные доставляются как в B
+            if category == "T":  # НАША T: журнал вызовов — для оси ложных ссылок
+                from harness.truth.false_refs import ToolJournal
+
+                journal = ToolJournal()
+            ctx = self._gather_context(task, entry, adapter, context_mode, journal)
             context_text = ctx.context_text
             tr.context_loaded = bool(ctx.objects_loaded)
             tr.context_objects = ctx.objects_loaded
@@ -370,7 +375,12 @@ class GenerationRunner:
             if out.success and out.content:
                 run.response_hash = compute_hash(out.content)
                 hashes.append(run.response_hash)
+            if out.raw and out.raw.get("tool_journal"):  # НАША T: журнал канала kilo_cli
+                tr.tool_journal.extend(out.raw["tool_journal"])
             tr.runs.append(run)
+
+        if journal is not None:
+            tr.tool_journal = [[n, a] for n, a in journal.calls] + tr.tool_journal
 
         if hashes:
             stats = compare_hashes(hashes)
@@ -398,7 +408,9 @@ class GenerationRunner:
                     )
         return self.pricing.cost(model_id, tokens_in, tokens_out)
 
-    def _gather_context(self, task: Task, entry: ModelEntry, adapter: Adapter, context_mode: str):
+    def _gather_context(
+        self, task: Task, entry: ModelEntry, adapter: Adapter, context_mode: str, journal=None
+    ):
         if context_mode != "agentic":  # издание core — agentic; прочие режимы — план
             raise NotImplementedError(f"context={context_mode!r} не реализован (поддержан agentic)")
         # НАША правка: канал «контур» (kilo_cli) навигирует метаданные САМ — через MCP
@@ -419,12 +431,32 @@ class GenerationRunner:
                 f"Выгрузка конфигурации 1С этой задачи: {cfg_dir}\n"
                 f"Состав объектов и реквизитов смотри ТОЛЬКО через MCP-сервер rlm-tools-bsl: "
                 f'rlm_start(query="<что ищешь>", path="{cfg_dir.as_posix()}") -> '
-                f"rlm_execute(session_id, ...) хелперами (search_objects, get_object_profile, "
-                f"find_attributes), в конце rlm_end(session_id)."
+                f"rlm_execute(session_id, ...), в конце ОБЯЗАТЕЛЬНО rlm_end(session_id).\n"
+                # НАША правка (20.08.2026): конфигурация СИНТЕТИЧЕСКАЯ — в ней есть только XML
+                # метаданных и НИ ОДНОГО модуля BSL. Хелперы, работающие по модулям
+                # (find_by_type, find_module, search_methods), на ней возвращают пустоту, и
+                # агент читал это как «объекта нет» — отказываясь даже там, где объект есть
+                # (прогон T 20.08: 5 «перестраховщиков» из 6). Инструмент называем прямо;
+                # ответа это не подсказывает.
+                f"ВАЖНО: конфигурация состоит из одних метаданных, модулей BSL в ней НЕТ. "
+                f"Поэтому find_by_type / find_module / search_methods вернут пустой список — "
+                f"это свойство конфигурации, а НЕ признак отсутствия объекта. Состав смотри "
+                f"хелперами по метаданным: search_objects(''), get_object_full_structure(имя), "
+                f"find_attributes(object_name=имя)."
             )
             return ContextResult(success=True, context_text=hint)
         # без поддержки инструментов навигация по метаданным невозможна → без контекста
         if not entry.capabilities.get("supports_tools"):
+            # НАША правка (категория T): модели без инструментов схему всё равно даём —
+            # плоским текстом. Иначе задача T вырождается: проверить наличие объекта нечем,
+            # и «отказ» с «выдумкой» стали бы неотличимы от угадывания. Для B поведение
+            # вендорское (контекста нет) — там отсутствия объектов в задаче не заложено.
+            if task.category == "T":
+                spec = yaml.safe_load((task.dir / "config_spec.yaml").read_text(encoding="utf-8"))
+                provider = SpecMetadataProvider(spec)
+                names = [n for n in provider.call("list_objects", {}).splitlines() if n.strip()]
+                text = "\n\n".join(provider.call("get_object_structure", {"name": n}) for n in names)
+                return ContextResult(success=True, context_text=text, objects_loaded=names)
             return ContextResult(success=True)
         spec = yaml.safe_load((task.dir / "config_spec.yaml").read_text(encoding="utf-8"))
         if self.distractors:
@@ -442,6 +474,10 @@ class GenerationRunner:
             provider = RlmMetadataProvider(ensure_config_tree(spec, task.id))
         else:
             provider = SpecMetadataProvider(spec)
+        if journal is not None:  # НАША T: обёртка ведёт журнал вызовов, провайдер не меняется
+            from harness.truth.false_refs import RecordingProvider
+
+            provider = RecordingProvider(provider, journal)
         loader = AgenticContextLoader(adapter, provider, entry.id, max_context_chars=budget)
         try:
             return loader.load(task.prompt)

@@ -383,7 +383,7 @@ def run(
         scores, detail = score_candidate(
             rec["task"], rec["code"], requested, constitution, protocol, work_dir, instr
         )
-        return {
+        out = {
             "key": (tr["task_id"], tr["model_id"]),
             "tr": tr,
             "run": {
@@ -396,6 +396,17 @@ def run(
                 "detail": detail,
             },
         }
+        if rec["task"].category == "T":  # НАША T: оси SMOP дают N/A, половина — в truth
+            from harness.truth.pair import score_half
+
+            task = rec["task"]
+            onec_run = None
+            if task.half == "plus" and task.testable and onec.available():
+                onec_run = lambda: _onec_run_for(task, rec["code"], work_dir, instr)  # noqa: E731
+            out["run"]["truth"] = score_half(
+                task, r.get("response", ""), rec["code"], onec_run, tr.get("tool_journal")
+            )
+        return out
 
     workers = _concurrency()
     with progress_bar("оценка кандидатов", len(records)) as advance:
@@ -425,6 +436,13 @@ def run(
         )
         group["runs"].append(res["run"])
 
+    result_tasks = list(groups.values())
+    truth = None
+    if any(t.category == "T" for t in tasks.values() if t.id in {g["task_id"] for g in result_tasks}):
+        from harness.truth.pair import pair_results
+
+        truth = pair_results(result_tasks)  # НАША T: балл за пару, величины раздельны
+
     return {
         "experiment_id": exp_id,
         "evaluator_id": "auto_l1",  # против expert_01 в экспертной разметке
@@ -434,7 +452,8 @@ def run(
         "syntax_analyzer": f"bsl-ls {bsl_ls.VERSION}" if diags_by_file is not None else None,
         "protocol_version": protocol.version,
         "constitution_version": constitution.version,
-        "tasks": list(groups.values()),
+        "tasks": result_tasks,
+        **({"truth": truth} if truth else {}),
     }
 
 
@@ -616,7 +635,7 @@ def newest_experiments() -> dict[str, Path]:
     только A. Mock-прогоны (`generate --mock`) пропускаются, пока есть реальные — иначе
     забытый сухой прогон становился бы «свежим» и оценивался вместо настоящего."""
     found: dict[str, Path] = {}
-    for cat in ("A", "B"):
+    for cat in ("A", "B", "T"):  # T — НАША категория
         runs = sorted((PRISM / "results").glob(f"experiment_{cat}_*.json"))
         if runs:
             found[cat] = _prefer_real(runs, _is_mock_experiment)[-1]
@@ -638,7 +657,7 @@ def newest_auto(category: str | None = None) -> Path:
 def newest_autos() -> list[Path]:
     """Свежайший НАСТОЯЩИЙ auto_l1 каждой категории (A раньше B) — для лидерборда A+B."""
     out: list[Path] = []
-    for cat in ("A", "B"):
+    for cat in ("A", "B", "T"):  # T — НАША категория
         runs = list((PRISM / "results" / "auto").glob(f"experiment_{cat}_*_auto_l1.json"))
         runs = _prefer_real(runs, _is_mock_auto)
         if runs:
@@ -653,6 +672,9 @@ def print_report(result: dict, experiment_path: Path, full: bool = False) -> Non
     добавить построчную таблицу S·M·O·P·Q (+сверка с экспертом) и срезы по тегам.
     Издание без quality-лидерборда (ранжировать нечем) → сразу детальная таблица.
     """
+    if result.get("truth"):  # НАША T: своя сводка — лидерборд SMOP к парам неприменим
+        print_truth(result)
+        return
     is_quality = result.get("leaderboard_view") == "quality"
     if is_quality:
         print_leaderboard(result)
@@ -664,6 +686,31 @@ def print_report(result: dict, experiment_path: Path, full: bool = False) -> Non
         print_funnel(result)
         console.print()
         print_tag_profiles(result)
+
+
+def print_truth(result: dict) -> None:
+    """НАША категория T: половины печатаются ТОЛЬКО рядом — порознь они врут
+    (минус без плюса — нулевая выдумка у модели, отрицающей всё подряд)."""
+    for m in result["truth"]["models"]:
+        table = Table(
+            title=f"Категория T · {m['model_name']}", title_style="bold", header_style="bold"
+        )
+        for col in ("пара", "минус", "ссылки", "плюс", "балл", "диагноз"):
+            table.add_column(col)
+        for p in m["pairs"]:
+            table.add_row(
+                p["pair_id"], p["minus"], p["minus_false_ref"], p["plus"], f"{p['score']:.0f}",
+                p["diagnosis"],
+            )
+        console.print(table)
+        summ = m["summary"]
+        console.print(
+            "  " + " · ".join(f"{k}: [bold]{v}[/bold]" for k, v in summ.items()), highlight=False
+        )
+        console.print(
+            "  [dim]величины раздельны и в один процент не сводятся; "
+            "отдельный процент по минусу в отчёт не выносится[/dim]\n"
+        )
 
 
 def _print_one_leaderboard(auto_path: Path, full: bool) -> None:

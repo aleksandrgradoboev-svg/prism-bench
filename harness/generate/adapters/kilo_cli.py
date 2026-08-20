@@ -62,7 +62,23 @@ def find_kilo_exe() -> str | None:
     return str(cands[-1]) if cands else None
 
 
-def parse_events(stdout: str) -> tuple[str, dict[str, int], int]:
+def _tool_event(part: dict) -> list:
+    """НАША T: [имя, аргументы] из события tool_use — форма part снимается защитно.
+
+    Имя: part.tool / part.name; вход: part.state.input / part.input. Чего не нашли —
+    пустая строка / {}, плюс ключи part в «_keys», чтобы по журналу было видно, что
+    именно пришло, а не гадать."""
+    name = part.get("tool") or part.get("name") or ""
+    state = part.get("state") if isinstance(part.get("state"), dict) else {}
+    args = state.get("input") or part.get("input") or {}
+    if not isinstance(args, dict):
+        args = {"_raw": str(args)[:500]}
+    if not name:
+        args = {**args, "_keys": sorted(part.keys())}
+    return [name, args]
+
+
+def parse_events(stdout: str) -> tuple[str, dict[str, int], int, list[list]]:
     """JSONL событий kilo → (текст ответа, токены, число вызовов инструментов).
 
     Ответом считается ПОСЛЕДНЕЕ событие type=text: у агента промежуточные реплики идут
@@ -72,6 +88,7 @@ def parse_events(stdout: str) -> tuple[str, dict[str, int], int]:
     texts: list[str] = []
     tokens = {"input": 0, "output": 0, "total": 0}
     tools = 0
+    journal: list[list] = []  # НАША T: [имя, аргументы] по каждому tool_use
     for line in stdout.splitlines():
         line = line.strip()
         if not line.startswith("{"):
@@ -88,6 +105,7 @@ def parse_events(stdout: str) -> tuple[str, dict[str, int], int]:
             # верхний уровень события — snake_case («tool_use»), kebab («tool») лежит
             # во вложенном part.type; матч по «tool» давал вечный ноль (смоук 20.08.2026)
             tools += 1
+            journal.append(_tool_event(part))
         elif kind == "step_finish":
             tk = part.get("tokens") or {}
             tokens["input"] += int(tk.get("input") or 0)
@@ -97,7 +115,7 @@ def parse_events(stdout: str) -> tuple[str, dict[str, int], int]:
     # из одних переводов строки, и буквальное texts[-1] отдаёт на оценку два символа
     # вместо ответа (смоук B12 20.08.2026: tools=3, answer_len=2).
     final = next((t for t in reversed(texts) if t.strip()), "")
-    return final, tokens, tools
+    return final, tokens, tools, journal
 
 
 def _log(record: dict) -> None:
@@ -176,7 +194,7 @@ class KiloCliAdapter(Adapter):
 
         stdout = (proc.stdout or b"").decode("utf-8", errors="replace")
         stderr = (proc.stderr or b"").decode("utf-8", errors="replace")
-        content, tokens, tool_calls = parse_events(stdout)
+        content, tokens, tool_calls, journal = parse_events(stdout)
         if not content:
             tail = (stderr or stdout)[-300:]
             _log({"ok": False, "why": "empty", "rc": proc.returncode, "sec": round(elapsed, 1),
@@ -195,5 +213,6 @@ class KiloCliAdapter(Adapter):
             tokens_total=tokens["total"] or (tokens["input"] + tokens["output"]),
             elapsed=elapsed,
             model_used=model_id,
-            raw={"workdir": self.workdir, "tool_calls": tool_calls, "returncode": proc.returncode},
+            raw={"workdir": self.workdir, "tool_calls": tool_calls, "returncode": proc.returncode,
+                 "tool_journal": journal},
         )

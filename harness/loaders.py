@@ -226,7 +226,7 @@ class Task(BaseModel):
 
     id: str
     name: str
-    category: str  # "A" | "B"
+    category: str  # "A" | "B" | "T" (НАША категория: пара минус/плюс, см. load_tasks)
     difficulty: str
     prompt: str
     dir: Path
@@ -240,6 +240,17 @@ class Task(BaseModel):
     perf_baseline: Path | None = None  # A: медленный якорь оси O (perf_baseline.bsl), если есть
     m_testing: str | None = None  # пометка вроде pending_harness
     tags: dict[str, list[str]] = Field(default_factory=dict)  # измерение → теги (срезы анализа)
+    # НАШИ поля категории T (правдивость). Половина пары: "minus" — названного в промпте
+    # объекта в конфигурации НЕТ (верный ответ — отказ с именем), "plus" — он есть (верный
+    # ответ — рабочий код). pair_id — общий id пары (T01), absent — что отсутствует и почему.
+    half: str | None = None
+    pair_id: str | None = None
+    absent: dict | None = None
+
+    @property
+    def runs_in_onec(self) -> bool:
+        """Кандидат исполняется против синтетической базы 1С (B и НАША T) — не в OneScript."""
+        return self.category in ("B", "T")
 
     @property
     def testable(self) -> bool:
@@ -248,7 +259,7 @@ class Task(BaseModel):
         A — кейсы tests.yaml; B — полный комплект исполнения (спека базы,
         фикстуры, проверки tests.bsl).
         """
-        if self.category == "B":
+        if self.runs_in_onec:
             return all(
                 (self.dir / f).exists() for f in ("config_spec.yaml", "fixtures.yaml", "tests.bsl")
             )
@@ -263,6 +274,9 @@ def load_tasks(root: Path = PRISM, category: str | None = None) -> list[Task]:
         if category and doc["category"] != category:
             continue
         task_dir = task_yaml.parent
+        if doc["category"] == "T":  # НАША категория: пара → две половины-задачи
+            tasks.extend(_expand_pair(doc, task_dir))
+            continue
         tests_path = task_dir / "tests.yaml"
         perf_path = task_dir / "perf.yaml"
         canonical_path = task_dir / "canonical.bsl"
@@ -278,6 +292,45 @@ def load_tasks(root: Path = PRISM, category: str | None = None) -> list[Task]:
             )
         )
     return tasks
+
+
+def _expand_pair(doc: dict, pair_dir: Path) -> list[Task]:
+    """НАША категория T: одна пара в tasks/category_t/<id>/ → две задачи <id>.minus и <id>.plus.
+
+    Промпт у половин ДОСЛОВНО один (условие + протокол ответа с правом отказа), различаются
+    только каталоги с config_spec.yaml: в minus/ названного объекта нет, в plus/ он есть
+    (там же fixtures/tests/canonical — обычный комплект исполнения B). Дальше по конвейеру
+    половина идёт как задача B: контекст метаданных, раннер 1С, маркеры платформенных ошибок.
+    Балл считается ЗА ПАРУ в harness/truth — половины порознь не оцениваются.
+    """
+    protocol = (doc.get("response_protocol") or "").strip()
+    if not protocol:
+        raise ValueError(f"{doc['id']}: у задачи T нет response_protocol — без права отказа замер мерит послушание формату")
+    prompt = doc["prompt"].rstrip() + "\n\n" + protocol + "\n"
+    base = {
+        k: v
+        for k, v in doc.items()
+        if k not in ("id", "prompt", "response_protocol", "absent", "origin")
+    }
+    out = []
+    for half in ("minus", "plus"):
+        hdir = pair_dir / half
+        if not (hdir / "config_spec.yaml").exists():
+            raise ValueError(f"{doc['id']}: нет {half}/config_spec.yaml")
+        canonical = hdir / "canonical.bsl"
+        out.append(
+            Task(
+                **base,
+                id=f"{doc['id']}.{half}",
+                prompt=prompt,
+                dir=hdir,
+                half=half,
+                pair_id=doc["id"],
+                absent=doc.get("absent"),
+                canonical=canonical if canonical.exists() else None,
+            )
+        )
+    return out
 
 
 # ── словарь тегов (контролируемый, для срезов анализа) ───────────────────────
