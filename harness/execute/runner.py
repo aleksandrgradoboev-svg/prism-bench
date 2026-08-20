@@ -24,12 +24,34 @@ from pydantic import BaseModel
 
 from harness.loaders import PRISM
 
-OSCRIPT = PRISM / "tools" / "onescript" / "bin" / "oscript"
+# НАША ПРАВКА (13.08.2026): на Windows исполняемый файл называется oscript.exe.
+# В upstream путь зашит по-линуксовому и local-раннер на Windows не находит движок.
+OSCRIPT = PRISM / "tools" / "onescript" / "bin" / ("oscript.exe" if os.name == "nt" else "oscript")
 DOCKER_IMAGE = "prism-onescript:2.0.1"
 TIMEOUT_S = 15
 
 # Лимиты docker-песочницы
 SANDBOX_OPTS = ["--network=none", "--memory=256m", "--cpus=1", "--pids-limit=128"]
+
+
+# НАША ПРАВКА (14.08.2026): oscript на Windows пишет вывод СМЕШАННО — обычный вывод
+# (Сообщить) в UTF-8, а сообщения компилятора и рантайма в OEM-кодировке консоли (cp866).
+# С text=True subprocess декодирует всё одной кодировкой и на сообщении об ошибке падает
+# UnicodeDecodeError внутри потока-читателя: процесс завершается с rc=0/1, а stdout
+# приходит None. Симптом — ValidationError pydantic «stdout: Input should be a valid
+# string», и только на тех кандидатах, чей код не скомпилировался.
+# Поэтому читаем БАЙТЫ и декодируем сами, с откатом. Маркеры PRISM_PASS/FAIL/ERR —
+# латиница, они переживают любой откат, так что на баллы правка не влияет.
+# Кандидат в upstream. ЗАТРЁТСЯ ПРИ git pull — восстановить.
+def _decode(raw: bytes | None) -> str:
+    if not raw:
+        return ""
+    for enc in ("utf-8", "cp866", "cp1251"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", errors="replace")
 
 
 class ExecResult(BaseModel):
@@ -53,28 +75,31 @@ class LocalRunner(BaseModel):
         return "oscript не установлен — ./tools/get-onescript.sh"
 
     def run_os(self, script: Path, timeout: int = TIMEOUT_S) -> ExecResult:
-        try:
+        try:  # text=True снят намеренно, см. _decode
             proc = subprocess.run(
-                [str(OSCRIPT), str(script)], capture_output=True, text=True, timeout=timeout
+                [str(OSCRIPT), str(script)], capture_output=True, timeout=timeout
             )
         except subprocess.TimeoutExpired:
             return ExecResult(timed_out=True)
-        return ExecResult(stdout=proc.stdout, stderr=proc.stderr, rc=proc.returncode)
+        return ExecResult(
+            stdout=_decode(proc.stdout), stderr=_decode(proc.stderr), rc=proc.returncode
+        )
 
     def run_os_codestat(
         self, script: Path, stat_path: Path, timeout: int = TIMEOUT_S
     ) -> ExecResult:
         """Как run_os, но с -codestat: oscript пишет в stat_path счётчик строк (ось O-исп.)."""
-        try:
+        try:  # text=True снят намеренно, см. _decode
             proc = subprocess.run(
                 [str(OSCRIPT), f"-codestat={stat_path}", str(script)],
                 capture_output=True,
-                text=True,
                 timeout=timeout,
             )
         except subprocess.TimeoutExpired:
             return ExecResult(timed_out=True)
-        return ExecResult(stdout=proc.stdout, stderr=proc.stderr, rc=proc.returncode)
+        return ExecResult(
+            stdout=_decode(proc.stdout), stderr=_decode(proc.stderr), rc=proc.returncode
+        )
 
 
 class DockerRunner(BaseModel):

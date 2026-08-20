@@ -601,3 +601,124 @@ models:
 #      context_window: 32768
 #      supports_seed: true
 #      supports_tools: false          # без tools агентный режим недоступен → контекст пустой
+
+# ── НАША ЗАПИСЬ (13.08.2026, разовый замер) ──────────────────────────────────
+# Локальная модель контура, стояла на роутере один день. Удалить/закомментировать
+# после прогона: git checkout generation/models.yaml
+  qwen36_local:
+    id: "qwen3.6-35b-a3b-fp8"        # квантизация в id: fp8 ≠ облачная qwen36 (yandex_responses)
+    name: "Qwen3.6-35B-A3B fp8 (локальная vLLM)"
+    vendor: alibaba
+    weights: open
+    released: "2026-04"
+    access:
+      adapter: openai_compat
+      endpoint: "http://router-llm.llm.gt.local/v1"
+    capabilities:
+      context_window: 262144         # max_model_len с самого роутера (GET /v1/models)
+      supports_seed: true
+      supports_tools: true           # ПРОВЕРЕНО 14.08.2026 нормальным HTTP-клиентом: корректный
+                                     # tool_calls и при tool_choice=auto, и при required.
+                                     # ⚠ curl из Git Bash портит тело запроса (500 / «error parsing
+                                     # the body») — на нём вывод «tools не работают» ЛОЖНЫЙ.
+                                     # Проверять python/pwsh и всегда с контролем без tools
+
+# ── НАШИ ЗАПИСИ (19.08.2026, task-prism-own-tools): каналы «контур» через kilo_cli ──────
+# Мозг один и тот же (локальная qwen3.6-fp8 через vLLM) — меняется ТОЛЬКО обвязка вокруг него.
+# Разница с qwen36_local и есть вклад обвязки, ради которого затевался замер.
+#   kilo_bare  — харнесс Kilo в ПУСТОМ каталоге (--pure): агентный цикл и системный промпт
+#                самого Kilo, без единого нашего правила. Нужен как отдельная ступень: без него
+#                «канал 1 минус канал 0» приписал бы нашим правилам ещё и ~25k токенов промпта Kilo
+#   kilo_rules — тот же харнесс в C:/Skynet: подхватываются .kilo/rules контура
+# Инструменты в обеих записях выключены агентом prism-notools (~/.config/kilo/agent):
+# без этого модель на задачу «напиши функцию» уходит писать её через bash, Kilo отклоняет
+# разрешение и прогон обрывается (проверено 19.08.2026).
+  kilo_bare:
+    id: "qwen3.6-35b-a3b-fp8"
+    name: "Контур: харнесс Kilo без правил (локальная vLLM)"
+    vendor: alibaba
+    weights: open
+    released: "2026-04"
+    access:
+      adapter: kilo_cli
+      endpoint: "dir=C:/Users/User/AppData/Local/prism-kilo-bare;pure=1;agent=prism-notools;model=vllm/qwen3.6-35b-a3b-fp8;timeout=600"
+    capabilities:
+      context_window: 262144
+      supports_seed: false           # Kilo seed не пробрасывает
+      supports_tools: false          # инструменты даёт сам Kilo, а не PRISM через tools=[...]
+
+  kilo_rules:
+    id: "qwen3.6-35b-a3b-fp8"
+    name: "Контур: Kilo + правила контура (локальная vLLM)"
+    vendor: alibaba
+    weights: open
+    released: "2026-04"
+    access:
+      adapter: kilo_cli
+      endpoint: "dir=C:/Users/User/AppData/Local/prism-kilo-rules;pure=1;agent=prism-notools;model=vllm/qwen3.6-35b-a3b-fp8;timeout=600"
+    capabilities:
+      context_window: 262144
+      supports_seed: false
+      supports_tools: false
+
+# Каналы 2–4 (20.08.2026): агент prism-tools С инструментами, bash закрыт whitelist-паттернами
+# в самом агенте (deny всё, кроме скриптов скиллов / recall.ps1 по слою). Каталоги строит
+# agents-data/_shared/model-eval/setup-channels.ps1 — после переезда машины запустить его.
+# Таймаут 900: слои с инструментами тратят время на вызовы (скиллы/RLM/память).
+# У rlm/memory pure=0 НАМЕРЕННО: не проверено, не гасит ли --pure MCP из kilo.json канала;
+# по составу разницы нет — плагинов не существует ни глобально, ни в каталогах каналов.
+  kilo_skills:
+    id: "qwen3.6-35b-a3b-fp8"
+    name: "Контур: Kilo + правила + скиллы 1С (локальная vLLM)"
+    vendor: alibaba
+    weights: open
+    released: "2026-04"
+    access:
+      adapter: kilo_cli
+      endpoint: "dir=C:/Users/User/AppData/Local/prism-kilo-skills;pure=1;agent=prism-tools;model=vllm/qwen3.6-35b-a3b-fp8;timeout=900"
+    capabilities:
+      context_window: 262144
+      supports_seed: false
+      supports_tools: false
+
+  kilo_rlm:
+    id: "qwen3.6-35b-a3b-fp8"
+    name: "Контур: Kilo + правила + скиллы + RLM (локальная vLLM)"
+    vendor: alibaba
+    weights: open
+    released: "2026-04"
+    access:
+      adapter: kilo_cli
+      endpoint: "dir=C:/Users/User/AppData/Local/prism-kilo-rlm;pure=0;agent=prism-tools;model=vllm/qwen3.6-35b-a3b-fp8;timeout=900"
+    capabilities:
+      context_window: 262144
+      supports_seed: false
+      supports_tools: false
+
+  kilo_memory:
+    id: "qwen3.6-35b-a3b-fp8"
+    name: "Контур: Kilo + правила + скиллы + RLM + память (локальная vLLM)"
+    vendor: alibaba
+    weights: open
+    released: "2026-04"
+    access:
+      adapter: kilo_cli
+      endpoint: "dir=C:/Users/User/AppData/Local/prism-kilo-memory;pure=0;agent=prism-tools;model=vllm/qwen3.6-35b-a3b-fp8;timeout=900"
+    capabilities:
+      context_window: 262144
+      supports_seed: false
+      supports_tools: false
+
+  bsl_coder_r1_14b:
+    id: "bsl-coder-r1-14b"
+    name: "BSL Coder R1 14B (локальная vLLM)"
+    vendor: local
+    weights: open
+    released: "2026-08-13"
+    access:
+      adapter: openai_compat
+      endpoint: "http://router-llm.llm.gt.local/v1"
+    capabilities:
+      context_window: 32000
+      supports_seed: true
+      supports_tools: false          # проверено: tool_choice=required не даёт tool_calls

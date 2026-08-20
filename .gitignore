@@ -47,3 +47,6 @@ site/
 # AI-ассистент (локальные инструкции/настройки — не часть бенчмарка)
 CLAUDE.md
 .claude/
+
+# Журнал вызовов kilo_cli (локальный, PRISM_KILO_LOG)
+kilo-calls.jsonl

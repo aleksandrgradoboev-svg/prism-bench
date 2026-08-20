@@ -18,11 +18,12 @@ from harness.settings import credentials_env
 from ..transport import RequestsTransport, Transport
 from .base import Adapter
 from .gigachat import GigaChatAdapter
+from .kilo_cli import KiloCliAdapter  # НАША ПРАВКА: канал «контур» (task-prism-own-tools)
 from .openai_compat import OpenAICompatAdapter
 from .yandex_responses import YandexResponsesAdapter
 from .yandexgpt import YandexGPTAdapter
 
-ADAPTERS = ("openrouter", "openai_compat", "gigachat", "yandexgpt", "yandex_responses")
+ADAPTERS = ("openrouter", "openai_compat", "gigachat", "yandexgpt", "yandex_responses", "kilo_cli")
 
 # Какие переменные окружения требует каждый адаптер, чтобы вообще построиться.
 # Единый источник для предполётных проверок (prism doctor / ping): пусто — кред
@@ -30,6 +31,7 @@ ADAPTERS = ("openrouter", "openai_compat", "gigachat", "yandexgpt", "yandex_resp
 ADAPTER_REQUIRED_KEYS: dict[str, list[str]] = {
     "openrouter": ["OPENROUTER_API_KEY"],
     "openai_compat": [],
+    "kilo_cli": [],  # НАША ПРАВКА: локальный подпроцесс, кред не нужно
     "gigachat": ["GIGACHAT_AUTH_KEY"],
     "yandexgpt": ["YANDEX_API_KEY", "YANDEX_FOLDER_ID"],
     "yandex_responses": ["YANDEX_API_KEY", "YANDEX_FOLDER_ID"],
@@ -97,6 +99,11 @@ def build_adapter(
                 "X-Title": "PRISM",
             },
         )
+
+    if adapter_name == "kilo_cli":  # НАША ПРАВКА: параметры канала едут в access.endpoint
+        if not endpoint:
+            raise AdapterConfigError("адаптер kilo_cli: не задан access.endpoint (dir=…)")
+        return KiloCliAdapter(endpoint, timeout=max(timeout, 600))
 
     if adapter_name == "openai_compat":
         if not endpoint:

@@ -22,6 +22,7 @@ adapter_factory по умолчанию (registry.build_adapter), нужны к�
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 from collections.abc import Callable
@@ -411,10 +412,21 @@ class GenerationRunner:
         budget = int(
             entry.capabilities.get("context_window", 15000)
         )  # бюджет контекста — из окна модели
-        loader = AgenticContextLoader(
-            adapter, SpecMetadataProvider(spec), entry.id, max_context_chars=budget
-        )
-        return loader.load(task.prompt)
+        # НАША правка: переключатель источника метаданных (spec | rlm), env PRISM_METADATA_PROVIDER;
+        # по умолчанию spec — вендорское поведение бит-в-бит. См. context/rlm_provider.py.
+        if os.environ.get("PRISM_METADATA_PROVIDER", "spec").lower() == "rlm":
+            from .context.rlm_provider import RlmMetadataProvider, ensure_config_tree
+
+            provider = RlmMetadataProvider(ensure_config_tree(spec, task.id))
+        else:
+            provider = SpecMetadataProvider(spec)
+        loader = AgenticContextLoader(adapter, provider, entry.id, max_context_chars=budget)
+        try:
+            return loader.load(task.prompt)
+        finally:
+            close = getattr(provider, "close", None)
+            if close:
+                close()
 
     def _build_messages(
         self, category: str, task_prompt: str, context_text: str

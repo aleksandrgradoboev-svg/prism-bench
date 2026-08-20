@@ -112,6 +112,10 @@ def _apply_runtime_flags(args: argparse.Namespace) -> None:
 
 
 def cmd_generate(args: argparse.Namespace) -> int:
+    # НАША правка: флаг → env, механизм выбора провайдера один (как у runner/bsl)
+    if getattr(args, "provider", None):
+        os.environ["PRISM_METADATA_PROVIDER"] = args.provider
+
     if args.mock:  # сухой прогон конвейера: без сети и ключей (имитация модели mock/echo)
         from harness.generate.mock import build_mock_runner
 
@@ -534,6 +538,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--dry-run",
         action="store_true",
         help="только предполётная оценка стоимости, без вызовов сети",
+    )
+    # НАША правка: источник метаданных агентного контекста (см. context/rlm_provider.py)
+    ge.add_argument(
+        "--provider",
+        choices=["spec", "rlm"],
+        default=None,
+        help="источник метаданных: spec (синтетический YAML, по умолчанию) | rlm (живой MCP rlm-tools-bsl)",
     )
     ge.add_argument(
         "--mock",

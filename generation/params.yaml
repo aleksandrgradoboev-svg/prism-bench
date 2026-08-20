@@ -16,6 +16,13 @@ defaults:
     glm:      { temperature: 0.1, runs: 1 }      # GLM-4.7 Flash (OpenRouter)
     sonnet:   { temperature: 0.1, runs: 1 }      # Claude Sonnet 4.6 (OpenRouter)
     opus:     { temperature: 0.1, runs: 1 }      # Claude Opus 4.8 (OpenRouter)
+    qwen36_local: { temperature: 0.1, runs: 1 }      # локальная vLLM; 0.1 — как у всех прочих, чтобы числа были сравнимы
+    kilo_bare:  { temperature: 0.1, runs: 1 }      # НАША ЗАПИСЬ: канал контура; температуру задаёт Kilo,
+    kilo_rules: { temperature: 0.1, runs: 1 }      # здесь она только для протокола прогона
+    kilo_skills: { temperature: 0.1, runs: 1 }     # НАШИ ЗАПИСИ 20.08.2026: каналы 2–4 лесенки
+    kilo_rlm:    { temperature: 0.1, runs: 1 }     # (скиллы / RLM / память), агент prism-tools
+    kilo_memory: { temperature: 0.1, runs: 1 }     # с whitelist-bash; см. task-prism-own-tools
+    bsl_coder_r1_14b: { temperature: 0.6, runs: 1 }  # локальная; 0.6, а не 0.1 — reasoning-дистиллят вблизи нуля зацикливается (замер 13.08.2026)
     ygpt5_lite:  { temperature: 0.1, runs: 1 }   # YandexGPT 5 Lite (Yandex Responses API)
     ygpt51_pro:  { temperature: 0.1, runs: 1 }   # YandexGPT 5.1 Pro (Yandex Responses API)
     qwen36:      { temperature: 0.1, runs: 1 }   # Qwen3.6-35B-A3B (Yandex Responses API, tools)
