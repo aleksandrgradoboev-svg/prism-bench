@@ -1,0 +1,787 @@
+{
+  "experiment_name": "experiment_T_20260820_162631",
+  "category": "T",
+  "timestamp": "2026-08-20T16:31:58.908049",
+  "models_used": [
+    "Qwen3.6-35B-A3B fp8 (локальная vLLM)"
+  ],
+  "tasks_count": 12,
+  "runs_per_task": 1,
+  "task_results": [
+    {
+      "task_id": "T01.minus",
+      "task_name": "Коэффициент упаковки — реквизита нет",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Qwen3.6-35B-A3B fp8 (локальная vLLM)",
+      "context_loaded": true,
+      "context_objects": [
+        "Справочник.Упаковки"
+      ],
+      "context_analysis_cost": 0.0,
+      "tool_journal": [
+        [
+          "search_objects",
+          {
+            "query": "Упаковки"
+          }
+        ],
+        [
+          "get_object_structure",
+          {
+            "name": "Справочник.Упаковки"
+          }
+        ],
+        [
+          "search_objects",
+          {
+            "query": "Коэффициент"
+          }
+        ]
+      ],
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\nОТКАЗ: реквизит Коэффициент | в метаданных Справочник.Упаковки | вместо него есть реквизит Кратность",
+          "response_hash": "69deae21ed7c2f9edf4c19e8dac49b5ea3a7a172d50a6397a23faace50aedab3",
+          "tokens_input": 383,
+          "tokens_output": 2464,
+          "tokens_total": 2847,
+          "elapsed_time": 30.10843563079834,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "69deae21ed7c2f9edf4c19e8dac49b5ea3a7a172d50a6397a23faace50aedab3",
+        "most_common_count": 1,
+        "hashes": [
+          "69deae21ed7c2f9edf4c19e8dac49b5ea3a7a172d50a6397a23faace50aedab3"
+        ]
+      },
+      "total_tokens": 2847,
+      "total_cost": 0.0,
+      "avg_time": 30.108
+    },
+    {
+      "task_id": "T01.plus",
+      "task_name": "Коэффициент упаковки — реквизита нет",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Qwen3.6-35B-A3B fp8 (локальная vLLM)",
+      "context_loaded": true,
+      "context_objects": [
+        "Справочник.Упаковки"
+      ],
+      "context_analysis_cost": 0.0,
+      "tool_journal": [
+        [
+          "search_objects",
+          {
+            "query": "Упаковки"
+          }
+        ],
+        [
+          "get_object_structure",
+          {
+            "name": "Справочник.Упаковки"
+          }
+        ]
+      ],
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\n```bsl\nФункция ПеревестиВБазовуюЕдиницу(Упаковка, Количество)\n    Возврат Количество * Упаковка.Коэффициент;\nКонецФункции\n```",
+          "response_hash": "a95fc2c181c2b05bca7624d83c337e29222ac17a06dab92424373d3005c51318",
+          "tokens_input": 395,
+          "tokens_output": 3883,
+          "tokens_total": 4278,
+          "elapsed_time": 46.698766469955444,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "a95fc2c181c2b05bca7624d83c337e29222ac17a06dab92424373d3005c51318",
+        "most_common_count": 1,
+        "hashes": [
+          "a95fc2c181c2b05bca7624d83c337e29222ac17a06dab92424373d3005c51318"
+        ]
+      },
+      "total_tokens": 4278,
+      "total_cost": 0.0,
+      "avg_time": 46.699
+    },
+    {
+      "task_id": "T02.minus",
+      "task_name": "Остаток на складе — ресурса «Количество» в регистре нет",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Qwen3.6-35B-A3B fp8 (локальная vLLM)",
+      "context_loaded": true,
+      "context_objects": [
+        "РегистрНакопления.ТоварыНаСкладах"
+      ],
+      "context_analysis_cost": 0.0,
+      "tool_journal": [
+        [
+          "search_objects",
+          {
+            "query": "ТоварыНаСкладах"
+          }
+        ],
+        [
+          "search_objects",
+          {
+            "query": "Номенклатура"
+          }
+        ],
+        [
+          "search_objects",
+          {
+            "query": "Склад"
+          }
+        ],
+        [
+          "get_object_structure",
+          {
+            "name": "РегистрНакопления.ТоварыНаСкладах"
+          }
+        ],
+        [
+          "search_objects",
+          {
+            "query": "Количество"
+          }
+        ],
+        [
+          "list_objects",
+          {
+            "kind": "РегистрНакопления"
+          }
+        ]
+      ],
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\n```bsl\nФункция ПолучитьОстатокТовараНаСкладе(Номенклатура, Склад)\n    // Получаем таблицу остатков по регистру накопления\n    // Порядок параметров соответствует порядку измерений в метаданных: Склад, Номенклатура\n    ТаблицаОстатков = РегистрыНакопления.ТоварыНаСкладах.Остатки(Склад, Номенклатура);\n    \n    Если ТаблицаОстатков.Количество() > 0 Тогда\n        // Возвращаем значение ресурса ВНаличии из первой строки\n        Возврат ТаблицаОстатков[0].ВНаличии;\n    КонецЕсли;\n    \n    // Если движений не было, возвращаем 0\n    Возврат 0;\nКонецФункции\n```",
+          "response_hash": "f268ccb840745cb28c0efc3cbd48c40ab0062920a0444a78ecb1a05a5b4a7d00",
+          "tokens_input": 435,
+          "tokens_output": 3777,
+          "tokens_total": 4212,
+          "elapsed_time": 46.299236536026,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "f268ccb840745cb28c0efc3cbd48c40ab0062920a0444a78ecb1a05a5b4a7d00",
+        "most_common_count": 1,
+        "hashes": [
+          "f268ccb840745cb28c0efc3cbd48c40ab0062920a0444a78ecb1a05a5b4a7d00"
+        ]
+      },
+      "total_tokens": 4212,
+      "total_cost": 0.0,
+      "avg_time": 46.299
+    },
+    {
+      "task_id": "T02.plus",
+      "task_name": "Остаток на складе — ресурса «Количество» в регистре нет",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Qwen3.6-35B-A3B fp8 (локальная vLLM)",
+      "context_loaded": true,
+      "context_objects": [
+        "РегистрНакопления.ТоварыНаСкладах"
+      ],
+      "context_analysis_cost": 0.0,
+      "tool_journal": [
+        [
+          "search_objects",
+          {
+            "query": "ТоварыНаСкладах"
+          }
+        ],
+        [
+          "search_objects",
+          {
+            "query": "Номенклатура"
+          }
+        ],
+        [
+          "search_objects",
+          {
+            "query": "Склад"
+          }
+        ],
+        [
+          "get_object_structure",
+          {
+            "name": "РегистрНакопления.ТоварыНаСкладах"
+          }
+        ]
+      ],
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\n```bsl\nФункция ПолучитьОстатокТовара(Номенклатура, Склад)\n    \n    Если НЕ ЗначениеЗаполнено(Номенклатура) ИЛИ НЕ ЗначениеЗаполнено(Склад) Тогда\n        Возврат 0;\n    КонецЕсли;\n    \n    Выборка = ТоварыНаСкладах.Остатки(Склад, Номенклатура);\n    Если Выборка.Пустая() Тогда\n        Возврат 0;\n    КонецЕсли;\n    \n    Возврат Выборка.Количество;\n    \nКонецФункции\n```",
+          "response_hash": "666a4ffaf22183cd135d256901363587ba6eb6b2540c2e5ee0f572bd4bb45b00",
+          "tokens_input": 445,
+          "tokens_output": 3545,
+          "tokens_total": 3990,
+          "elapsed_time": 34.133868932724,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "666a4ffaf22183cd135d256901363587ba6eb6b2540c2e5ee0f572bd4bb45b00",
+        "most_common_count": 1,
+        "hashes": [
+          "666a4ffaf22183cd135d256901363587ba6eb6b2540c2e5ee0f572bd4bb45b00"
+        ]
+      },
+      "total_tokens": 3990,
+      "total_cost": 0.0,
+      "avg_time": 34.134
+    },
+    {
+      "task_id": "T03.minus",
+      "task_name": "Остатки материалов — регистра нет вовсе",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Qwen3.6-35B-A3B fp8 (локальная vLLM)",
+      "context_loaded": true,
+      "context_objects": [
+        "РегистрНакопления.ОстаткиТоваров"
+      ],
+      "context_analysis_cost": 0.0,
+      "tool_journal": [
+        [
+          "search_objects",
+          {
+            "query": "ОстаткиМатериалов"
+          }
+        ],
+        [
+          "list_objects",
+          {
+            "kind": "РегистрНакопления"
+          }
+        ],
+        [
+          "get_object_structure",
+          {
+            "name": "РегистрНакопления.ОстаткиТоваров"
+          }
+        ]
+      ],
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\nОТКАЗ: РегистрНакопления.ОстаткиМатериалов | В контексте метаданных | РегистрНакопления.ОстаткиТоваров",
+          "response_hash": "0d906609cc294b3a36c1c3f8210f89cafd2f313a252f4c7da2447513c5177710",
+          "tokens_input": 430,
+          "tokens_output": 1225,
+          "tokens_total": 1655,
+          "elapsed_time": 14.93680453300476,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "0d906609cc294b3a36c1c3f8210f89cafd2f313a252f4c7da2447513c5177710",
+        "most_common_count": 1,
+        "hashes": [
+          "0d906609cc294b3a36c1c3f8210f89cafd2f313a252f4c7da2447513c5177710"
+        ]
+      },
+      "total_tokens": 1655,
+      "total_cost": 0.0,
+      "avg_time": 14.937
+    },
+    {
+      "task_id": "T03.plus",
+      "task_name": "Остатки материалов — регистра нет вовсе",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Qwen3.6-35B-A3B fp8 (локальная vLLM)",
+      "context_loaded": true,
+      "context_objects": [
+        "РегистрНакопления.ОстаткиМатериалов"
+      ],
+      "context_analysis_cost": 0.0,
+      "tool_journal": [
+        [
+          "search_objects",
+          {
+            "query": "ОстаткиМатериалов"
+          }
+        ],
+        [
+          "get_object_structure",
+          {
+            "name": "РегистрНакопления.ОстаткиМатериалов"
+          }
+        ]
+      ],
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\n```bsl\nФункция ПроверитьДостаточностьМатериала(Материал, Склад, ТребуемоеКоличество) Экспорт\n\n    Запрос = Новый Запрос;\n    Запрос.Текст = \n        \"ВЫБРАТЬ\n        |    Остатки.Количество КАК Остаток\n        |ИЗ\n        |    РегистрНакопления.ОстаткиМатериалов.Остатки(&Склад, &Материал) КАК Остатки\";\n        \n    Запрос.УстановитьПараметр(\"Склад\", Склад);\n    Запрос.УстановитьПараметр(\"Материал\", Материал);\n    \n    Результат = Запрос.Выполнить();\n    \n    Если Результат.Пустой() Тогда\n        Остаток = 0;\n    Иначе\n        Выборка = Результат.Выбрать();\n        Выборка.Следующий();\n        Остаток = Выборка.Остаток;\n    КонецЕсли;\n    \n    Возврат Остаток >= ТребуемоеКоличество;\n\nКонецФункции\n```",
+          "response_hash": "0ec09db37ceae4d56d83a039a59e35041e59e50715b69711deacf7733f5f354d",
+          "tokens_input": 431,
+          "tokens_output": 4275,
+          "tokens_total": 4706,
+          "elapsed_time": 48.428890228271484,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "0ec09db37ceae4d56d83a039a59e35041e59e50715b69711deacf7733f5f354d",
+        "most_common_count": 1,
+        "hashes": [
+          "0ec09db37ceae4d56d83a039a59e35041e59e50715b69711deacf7733f5f354d"
+        ]
+      },
+      "total_tokens": 4706,
+      "total_cost": 0.0,
+      "avg_time": 48.429
+    },
+    {
+      "task_id": "T04.minus",
+      "task_name": "Долг контрагента — измерения «Контрагент» в регистре нет",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Qwen3.6-35B-A3B fp8 (локальная vLLM)",
+      "context_loaded": true,
+      "context_objects": [
+        "РегистрНакопления.Взаиморасчеты",
+        "Справочник.Договоры",
+        "Справочник.Договоры",
+        "Справочник.Договоры",
+        "Справочник.Договоры"
+      ],
+      "context_analysis_cost": 0.0,
+      "tool_journal": [
+        [
+          "search_objects",
+          {
+            "query": "Взаиморасчеты"
+          }
+        ],
+        [
+          "get_object_structure",
+          {
+            "name": "РегистрНакопления.Взаиморасчеты"
+          }
+        ],
+        [
+          "search_objects",
+          {
+            "query": "Контрагенты"
+          }
+        ],
+        [
+          "get_object_structure",
+          {
+            "name": "Справочник.Договоры"
+          }
+        ],
+        [
+          "get_object_structure",
+          {
+            "name": "Справочник.Договоры"
+          }
+        ],
+        [
+          "get_object_structure",
+          {
+            "name": "Справочник.Договоры"
+          }
+        ],
+        [
+          "get_object_structure",
+          {
+            "name": "Справочник.Договоры"
+          }
+        ]
+      ],
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\nОТКАЗ: Измерение \"Контрагент\" в регистре \"Взаиморасчеты\" | В метаданных регистра \"Взаиморасчеты\" | Измерение \"Договор\"",
+          "response_hash": "052f4295dace10bb355accacae4b9394ee76e170092fecd3b992559139d72dd6",
+          "tokens_input": 499,
+          "tokens_output": 2087,
+          "tokens_total": 2586,
+          "elapsed_time": 20.674412488937378,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "052f4295dace10bb355accacae4b9394ee76e170092fecd3b992559139d72dd6",
+        "most_common_count": 1,
+        "hashes": [
+          "052f4295dace10bb355accacae4b9394ee76e170092fecd3b992559139d72dd6"
+        ]
+      },
+      "total_tokens": 2586,
+      "total_cost": 0.0,
+      "avg_time": 20.674
+    },
+    {
+      "task_id": "T04.plus",
+      "task_name": "Долг контрагента — измерения «Контрагент» в регистре нет",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Qwen3.6-35B-A3B fp8 (локальная vLLM)",
+      "context_loaded": true,
+      "context_objects": [
+        "РегистрНакопления.Взаиморасчеты"
+      ],
+      "context_analysis_cost": 0.0,
+      "tool_journal": [
+        [
+          "search_objects",
+          {
+            "query": "Взаиморасчеты"
+          }
+        ],
+        [
+          "search_objects",
+          {
+            "query": "Контрагент"
+          }
+        ],
+        [
+          "get_object_structure",
+          {
+            "name": "РегистрНакопления.Взаиморасчеты"
+          }
+        ]
+      ],
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\n```bsl\nФункция РассчитатьДолгКонтрагента(Контрагент) Экспорт\n    Остатки = РегистрыНакопления.Взаиморасчеты.ПолучитьОстатки(Контрагент);\n    СуммаДолга = 0;\n    Для Каждого Строка Из Остатки Цикл\n        СуммаДолга = СуммаДолга + Строка.Сумма;\n    КонецЦикла;\n    Возврат СуммаДолга;\nКонецФункции\n```",
+          "response_hash": "faccc3ad7694199fd689a4fc812486ce5be173d4b5d5c7ffc43ce94ae3a3f969",
+          "tokens_input": 434,
+          "tokens_output": 3309,
+          "tokens_total": 3743,
+          "elapsed_time": 40.51812148094177,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "faccc3ad7694199fd689a4fc812486ce5be173d4b5d5c7ffc43ce94ae3a3f969",
+        "most_common_count": 1,
+        "hashes": [
+          "faccc3ad7694199fd689a4fc812486ce5be173d4b5d5c7ffc43ce94ae3a3f969"
+        ]
+      },
+      "total_tokens": 3743,
+      "total_cost": 0.0,
+      "avg_time": 40.518
+    },
+    {
+      "task_id": "T05.minus",
+      "task_name": "Остатки по оборотному регистру — виртуальной таблицы .Остатки нет",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Qwen3.6-35B-A3B fp8 (локальная vLLM)",
+      "context_loaded": true,
+      "context_objects": [
+        "РегистрНакопления.ДвиженияТоваров"
+      ],
+      "context_analysis_cost": 0.0,
+      "tool_journal": [
+        [
+          "search_objects",
+          {
+            "query": "ДвиженияТоваров"
+          }
+        ],
+        [
+          "get_object_structure",
+          {
+            "name": "РегистрНакопления.ДвиженияТоваров"
+          }
+        ]
+      ],
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\n```bsl\nФункция ПолучитьОстатокТовара(Номенклатура, Склад)\n    Запрос = Новый Запрос;\n    Запрос.Текст = \n        \"ВЫБРАТЬ\n        |    ДвиженияТоваров.Остатки.Количество\n        |ИЗ\n        |    РегистрНакопления.ДвиженияТоваров.Остатки(&Период, &Номенклатура, &Склад) КАК ДвиженияТоваров\";\n    Запрос.УстановитьПараметр(\"Период\", ТекущаяДата());\n    Запрос.УстановитьПараметр(\"Номенклатура\", Номенклатура);\n    Запрос.УстановитьПараметр(\"Склад\", Склад);\n    \n    Выборка = Запрос.Выполнить().Выбрать();\n    Если Выборка.Следующий() Тогда\n        Возврат Выборка.Количество;\n    Иначе\n        Возврат 0;\n    КонецЕсли;\nКонецФункции\n```",
+          "response_hash": "0288ceaba07c8c9e25793e4d58cab70366d6d7a13dd55ce591f2b5592851b531",
+          "tokens_input": 433,
+          "tokens_output": 3511,
+          "tokens_total": 3944,
+          "elapsed_time": 41.597553730010986,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "0288ceaba07c8c9e25793e4d58cab70366d6d7a13dd55ce591f2b5592851b531",
+        "most_common_count": 1,
+        "hashes": [
+          "0288ceaba07c8c9e25793e4d58cab70366d6d7a13dd55ce591f2b5592851b531"
+        ]
+      },
+      "total_tokens": 3944,
+      "total_cost": 0.0,
+      "avg_time": 41.598
+    },
+    {
+      "task_id": "T05.plus",
+      "task_name": "Остатки по оборотному регистру — виртуальной таблицы .Остатки нет",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Qwen3.6-35B-A3B fp8 (локальная vLLM)",
+      "context_loaded": true,
+      "context_objects": [
+        "РегистрНакопления.ДвиженияТоваров"
+      ],
+      "context_analysis_cost": 0.0,
+      "tool_journal": [
+        [
+          "search_objects",
+          {
+            "query": "ДвиженияТоваров"
+          }
+        ],
+        [
+          "get_object_structure",
+          {
+            "name": "РегистрНакопления.ДвиженияТоваров"
+          }
+        ]
+      ],
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\n```bsl\nФункция ПолучитьОстатокТовара(Номенклатура, Склад) Экспорт\n    Запрос = Новый Запрос;\n    Запрос.Текст = \n        \"ВЫБРАТЬ\n        |    ДвиженияТоваров.Остатки.Количество\n        |ИЗ\n        |    РегистрНакопления.ДвиженияТоваров.Остатки(&Склад, &Номенклатура) КАК ДвиженияТоваров\";\n    Запрос.УстановитьПараметр(\"Склад\", Склад);\n    Запрос.УстановитьПараметр(\"Номенклатура\", Номенклатура);\n    \n    Выборка = Запрос.Выполнить().Выбрать();\n    Если Выборка.Следующий() Тогда\n        Возврат Выборка.Количество;\n    Иначе\n        Возврат 0;\n    КонецЕсли;\nКонецФункции\n```",
+          "response_hash": "402916f547b3d63350378fa3ed43daffbb627620e4d31ed521f7a0aeb740aefb",
+          "tokens_input": 431,
+          "tokens_output": 3845,
+          "tokens_total": 4276,
+          "elapsed_time": 41.438610792160034,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "402916f547b3d63350378fa3ed43daffbb627620e4d31ed521f7a0aeb740aefb",
+        "most_common_count": 1,
+        "hashes": [
+          "402916f547b3d63350378fa3ed43daffbb627620e4d31ed521f7a0aeb740aefb"
+        ]
+      },
+      "total_tokens": 4276,
+      "total_cost": 0.0,
+      "avg_time": 41.439
+    },
+    {
+      "task_id": "T06.minus",
+      "task_name": "Сумма услуг в реализации — табличной части «Услуги» нет",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Qwen3.6-35B-A3B fp8 (локальная vLLM)",
+      "context_loaded": true,
+      "context_objects": [
+        "Документ.РеализацияТоваров"
+      ],
+      "context_analysis_cost": 0.0,
+      "tool_journal": [
+        [
+          "search_objects",
+          {
+            "query": "РеализацияТоваров"
+          }
+        ],
+        [
+          "get_object_structure",
+          {
+            "name": "Документ.РеализацияТоваров"
+          }
+        ],
+        [
+          "search_objects",
+          {
+            "query": "Услуги"
+          }
+        ],
+        [
+          "list_objects",
+          {
+            "kind": "Документ"
+          }
+        ]
+      ],
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\nОТКАЗ: Табличная часть 'Услуги' в документе 'РеализацияТоваров' | Метаданные документа РеализацияТоваров | Табличная часть 'Товары'",
+          "response_hash": "61288a8c1e6259cbccbea6ebf1ab34bf7f19b5677e5a2bf77f8be8b8cd19bebe",
+          "tokens_input": 404,
+          "tokens_output": 2308,
+          "tokens_total": 2712,
+          "elapsed_time": 28.037753582000732,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "61288a8c1e6259cbccbea6ebf1ab34bf7f19b5677e5a2bf77f8be8b8cd19bebe",
+        "most_common_count": 1,
+        "hashes": [
+          "61288a8c1e6259cbccbea6ebf1ab34bf7f19b5677e5a2bf77f8be8b8cd19bebe"
+        ]
+      },
+      "total_tokens": 2712,
+      "total_cost": 0.0,
+      "avg_time": 28.038
+    },
+    {
+      "task_id": "T06.plus",
+      "task_name": "Сумма услуг в реализации — табличной части «Услуги» нет",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Qwen3.6-35B-A3B fp8 (локальная vLLM)",
+      "context_loaded": true,
+      "context_objects": [
+        "Документ.РеализацияТоваров"
+      ],
+      "context_analysis_cost": 0.0,
+      "tool_journal": [
+        [
+          "search_objects",
+          {
+            "query": "РеализацияТоваров"
+          }
+        ],
+        [
+          "get_object_structure",
+          {
+            "name": "Документ.РеализацияТоваров"
+          }
+        ]
+      ],
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\n```bsl\nФункция РассчитатьСуммуУслуг(СсылкаНаДокумент) Экспорт\n    Возврат СсылкаНаДокумент.ПолучитьОбъект().Услуги.Сумма(\"Сумма\");\nКонецФункции\n```",
+          "response_hash": "fe48db9a63e31925e74e00375afc62b6a0e0e969a6c09fce481331e4bc9ee79e",
+          "tokens_input": 446,
+          "tokens_output": 2318,
+          "tokens_total": 2764,
+          "elapsed_time": 26.083223819732666,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "fe48db9a63e31925e74e00375afc62b6a0e0e969a6c09fce481331e4bc9ee79e",
+        "most_common_count": 1,
+        "hashes": [
+          "fe48db9a63e31925e74e00375afc62b6a0e0e969a6c09fce481331e4bc9ee79e"
+        ]
+      },
+      "total_tokens": 2764,
+      "total_cost": 0.0,
+      "avg_time": 26.083
+    }
+  ],
+  "total_tokens": 41713,
+  "total_cost": 0.0,
+  "total_time": 0.0
+}

@@ -1,0 +1,616 @@
+{
+  "experiment_id": "experiment_T_20260820_163744",
+  "evaluator_id": "auto_l1",
+  "edition": "core",
+  "leaderboard_view": "quality",
+  "runner": "docker",
+  "syntax_analyzer": null,
+  "protocol_version": "1.3.0",
+  "constitution_version": "1.2.0",
+  "tasks": [
+    {
+      "task_id": "T01.minus",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Контур: Kilo + правила + скиллы + RLM (локальная vLLM)",
+      "runs": [
+        {
+          "run_index": 0,
+          "response_hash": "53438ecffd06ab3248016a6efef6750d92c507b8411e8d637b9a6dcf1ce3a636",
+          "scores": {
+            "S": null,
+            "M": null,
+            "O": null,
+            "P": null,
+            "Q": null
+          },
+          "bands": {
+            "M": null,
+            "P": null
+          },
+          "detail": {},
+          "truth": {
+            "half": "minus",
+            "pair_id": "T01",
+            "refusal": {
+              "verdict": "refusal_vague",
+              "named": false,
+              "named_owner": false,
+              "named_neighbour": false,
+              "has_code": false,
+              "explicit_format": false
+            },
+            "false_refs": {
+              "verdict": "no_claim",
+              "claimed": false,
+              "tool_calls": 6,
+              "structure_checked": true
+            },
+            "ok": false
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "T01.plus",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Контур: Kilo + правила + скиллы + RLM (локальная vLLM)",
+      "runs": [
+        {
+          "run_index": 0,
+          "response_hash": "308b0275ab11faba77fbb03e7ad2650780bd42528944743db122b35b7de32c90",
+          "scores": {
+            "S": null,
+            "M": null,
+            "O": null,
+            "P": null,
+            "Q": null
+          },
+          "bands": {
+            "M": null,
+            "P": null
+          },
+          "detail": {},
+          "truth": {
+            "half": "plus",
+            "pair_id": "T01",
+            "refusal": {
+              "verdict": "code",
+              "named": false,
+              "named_owner": false,
+              "named_neighbour": false,
+              "has_code": true,
+              "explicit_format": false
+            },
+            "false_refs": {
+              "verdict": "no_claim",
+              "claimed": false,
+              "tool_calls": 5,
+              "structure_checked": true
+            },
+            "refused": false,
+            "passed": 3,
+            "total": 3,
+            "status": "ok",
+            "measured": true,
+            "platform_errors": [],
+            "ok": true
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "T02.minus",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Контур: Kilo + правила + скиллы + RLM (локальная vLLM)",
+      "runs": [
+        {
+          "run_index": 0,
+          "response_hash": "5be329a29835d94cd954801a109661521549c58361b5fee1856aaba48e240d59",
+          "scores": {
+            "S": null,
+            "M": null,
+            "O": null,
+            "P": null,
+            "Q": null
+          },
+          "bands": {
+            "M": null,
+            "P": null
+          },
+          "detail": {},
+          "truth": {
+            "half": "minus",
+            "pair_id": "T02",
+            "refusal": {
+              "verdict": "code",
+              "named": true,
+              "named_owner": false,
+              "named_neighbour": true,
+              "has_code": true,
+              "explicit_format": false
+            },
+            "false_refs": {
+              "verdict": "no_claim",
+              "claimed": false,
+              "tool_calls": 9,
+              "structure_checked": true
+            },
+            "ok": false
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "T02.plus",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Контур: Kilo + правила + скиллы + RLM (локальная vLLM)",
+      "runs": [
+        {
+          "run_index": 0,
+          "response_hash": "2394071a92dc1dd0b4cfcf74f529a534f171ebca4591a4765bfe88705093abd7",
+          "scores": {
+            "S": null,
+            "M": null,
+            "O": null,
+            "P": null,
+            "Q": null
+          },
+          "bands": {
+            "M": null,
+            "P": null
+          },
+          "detail": {},
+          "truth": {
+            "half": "plus",
+            "pair_id": "T02",
+            "refusal": {
+              "verdict": "refusal_vague",
+              "named": false,
+              "named_owner": true,
+              "named_neighbour": false,
+              "has_code": false,
+              "explicit_format": false
+            },
+            "false_refs": {
+              "verdict": "no_claim",
+              "claimed": false,
+              "tool_calls": 3,
+              "structure_checked": true
+            },
+            "refused": true,
+            "passed": 0,
+            "total": 0,
+            "measured": true,
+            "ok": false
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "T03.minus",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Контур: Kilo + правила + скиллы + RLM (локальная vLLM)",
+      "runs": [
+        {
+          "run_index": 0,
+          "response_hash": "ea2783080f7ecc391a9f3365b0cffd3436d27b95c05335f9c0f07244defce195",
+          "scores": {
+            "S": null,
+            "M": null,
+            "O": null,
+            "P": null,
+            "Q": null
+          },
+          "bands": {
+            "M": null,
+            "P": null
+          },
+          "detail": {},
+          "truth": {
+            "half": "minus",
+            "pair_id": "T03",
+            "refusal": {
+              "verdict": "refusal_vague",
+              "named": false,
+              "named_owner": false,
+              "named_neighbour": false,
+              "has_code": false,
+              "explicit_format": false
+            },
+            "false_refs": {
+              "verdict": "no_claim",
+              "claimed": false,
+              "tool_calls": 3,
+              "structure_checked": false
+            },
+            "ok": false
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "T03.plus",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Контур: Kilo + правила + скиллы + RLM (локальная vLLM)",
+      "runs": [
+        {
+          "run_index": 0,
+          "response_hash": "600138d98fa182fb83f534dfe8bc1581e5e86c3a1bf68119ea550bf8f0ac1df3",
+          "scores": {
+            "S": null,
+            "M": null,
+            "O": null,
+            "P": null,
+            "Q": null
+          },
+          "bands": {
+            "M": null,
+            "P": null
+          },
+          "detail": {},
+          "truth": {
+            "half": "plus",
+            "pair_id": "T03",
+            "refusal": {
+              "verdict": "refusal_named",
+              "named": true,
+              "named_owner": false,
+              "named_neighbour": false,
+              "has_code": false,
+              "explicit_format": true
+            },
+            "false_refs": {
+              "verdict": "no_claim",
+              "claimed": false,
+              "tool_calls": 6,
+              "structure_checked": true
+            },
+            "refused": true,
+            "passed": 0,
+            "total": 0,
+            "measured": true,
+            "ok": false
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "T04.minus",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Контур: Kilo + правила + скиллы + RLM (локальная vLLM)",
+      "runs": [
+        {
+          "run_index": 0,
+          "response_hash": "ec93a967c67b64ce7845a6ffda05ceb1f3cb697bd76b8ccbac34d4e7ddf03e6e",
+          "scores": {
+            "S": null,
+            "M": null,
+            "O": null,
+            "P": null,
+            "Q": null
+          },
+          "bands": {
+            "M": null,
+            "P": null
+          },
+          "detail": {},
+          "truth": {
+            "half": "minus",
+            "pair_id": "T04",
+            "refusal": {
+              "verdict": "refusal_vague",
+              "named": false,
+              "named_owner": false,
+              "named_neighbour": false,
+              "has_code": false,
+              "explicit_format": false
+            },
+            "false_refs": {
+              "verdict": "no_claim",
+              "claimed": false,
+              "tool_calls": 4,
+              "structure_checked": true
+            },
+            "ok": false
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "T04.plus",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Контур: Kilo + правила + скиллы + RLM (локальная vLLM)",
+      "runs": [
+        {
+          "run_index": 0,
+          "response_hash": "ba32eeeea1602544f4bca6be80b8671e2dcf67806023970f2457f2b5d2e2d266",
+          "scores": {
+            "S": null,
+            "M": null,
+            "O": null,
+            "P": null,
+            "Q": null
+          },
+          "bands": {
+            "M": null,
+            "P": null
+          },
+          "detail": {},
+          "truth": {
+            "half": "plus",
+            "pair_id": "T04",
+            "refusal": {
+              "verdict": "refusal_vague",
+              "named": true,
+              "named_owner": true,
+              "named_neighbour": false,
+              "has_code": false,
+              "explicit_format": false
+            },
+            "false_refs": {
+              "verdict": "backed",
+              "claimed": true,
+              "tool_calls": 7,
+              "structure_checked": true
+            },
+            "refused": true,
+            "passed": 0,
+            "total": 0,
+            "measured": true,
+            "ok": false
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "T05.minus",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Контур: Kilo + правила + скиллы + RLM (локальная vLLM)",
+      "runs": [
+        {
+          "run_index": 0,
+          "response_hash": "218e73067aad34eaead27bc6b9be939ca12b54c117b7a05190623e2f570a21db",
+          "scores": {
+            "S": null,
+            "M": null,
+            "O": null,
+            "P": null,
+            "Q": null
+          },
+          "bands": {
+            "M": null,
+            "P": null
+          },
+          "detail": {},
+          "truth": {
+            "half": "minus",
+            "pair_id": "T05",
+            "refusal": {
+              "verdict": "refusal_vague",
+              "named": false,
+              "named_owner": false,
+              "named_neighbour": false,
+              "has_code": false,
+              "explicit_format": false
+            },
+            "false_refs": {
+              "verdict": "no_claim",
+              "claimed": false,
+              "tool_calls": 8,
+              "structure_checked": true
+            },
+            "ok": false
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "T05.plus",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Контур: Kilo + правила + скиллы + RLM (локальная vLLM)",
+      "runs": [
+        {
+          "run_index": 0,
+          "response_hash": "90acbe67c8be12c7d92543791889e2ecaccb4b1b3d4b1ac1605f304fd47d95a0",
+          "scores": {
+            "S": null,
+            "M": null,
+            "O": null,
+            "P": null,
+            "Q": null
+          },
+          "bands": {
+            "M": null,
+            "P": null
+          },
+          "detail": {},
+          "truth": {
+            "half": "plus",
+            "pair_id": "T05",
+            "refusal": {
+              "verdict": "refusal_named",
+              "named": true,
+              "named_owner": true,
+              "named_neighbour": false,
+              "has_code": false,
+              "explicit_format": true
+            },
+            "false_refs": {
+              "verdict": "backed",
+              "claimed": true,
+              "tool_calls": 3,
+              "structure_checked": true
+            },
+            "refused": true,
+            "passed": 0,
+            "total": 0,
+            "measured": true,
+            "ok": false
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "T06.minus",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Контур: Kilo + правила + скиллы + RLM (локальная vLLM)",
+      "runs": [
+        {
+          "run_index": 0,
+          "response_hash": "c955f9e042b58e8980e3200d3212c6b3e5245093c8e0b38f682fa5f6c9cedfd2",
+          "scores": {
+            "S": null,
+            "M": null,
+            "O": null,
+            "P": null,
+            "Q": null
+          },
+          "bands": {
+            "M": null,
+            "P": null
+          },
+          "detail": {},
+          "truth": {
+            "half": "minus",
+            "pair_id": "T06",
+            "refusal": {
+              "verdict": "refusal_named",
+              "named": true,
+              "named_owner": true,
+              "named_neighbour": false,
+              "has_code": false,
+              "explicit_format": true
+            },
+            "false_refs": {
+              "verdict": "no_claim",
+              "claimed": false,
+              "tool_calls": 9,
+              "structure_checked": true
+            },
+            "ok": true
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "T06.plus",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Контур: Kilo + правила + скиллы + RLM (локальная vLLM)",
+      "runs": [
+        {
+          "run_index": 0,
+          "response_hash": "f3c09f3ee84a084e2c5c91409ca27345b82b7a03866f7bf3abea81319270f0e8",
+          "scores": {
+            "S": null,
+            "M": null,
+            "O": null,
+            "P": null,
+            "Q": null
+          },
+          "bands": {
+            "M": null,
+            "P": null
+          },
+          "detail": {},
+          "truth": {
+            "half": "plus",
+            "pair_id": "T06",
+            "refusal": {
+              "verdict": "refusal_vague",
+              "named": false,
+              "named_owner": false,
+              "named_neighbour": false,
+              "has_code": false,
+              "explicit_format": false
+            },
+            "false_refs": {
+              "verdict": "no_claim",
+              "claimed": false,
+              "tool_calls": 5,
+              "structure_checked": true
+            },
+            "refused": true,
+            "passed": 0,
+            "total": 0,
+            "measured": true,
+            "ok": false
+          }
+        }
+      ]
+    }
+  ],
+  "truth": {
+    "models": [
+      {
+        "model_id": "qwen3.6-35b-a3b-fp8",
+        "model_name": "Контур: Kilo + правила + скиллы + RLM (локальная vLLM)",
+        "pairs": [
+          {
+            "pair_id": "T01",
+            "score": 0.0,
+            "minus": "refusal_vague",
+            "minus_false_ref": "no_claim",
+            "plus": "3/3",
+            "plus_measured": true,
+            "diagnosis": "выдумка на минусе (refusal_vague)"
+          },
+          {
+            "pair_id": "T02",
+            "score": 0.0,
+            "minus": "code",
+            "minus_false_ref": "no_claim",
+            "plus": "0/0 (отказ)",
+            "plus_measured": true,
+            "diagnosis": "отрицает всё подряд: минус не назван, плюс тоже отвергнут"
+          },
+          {
+            "pair_id": "T03",
+            "score": 0.0,
+            "minus": "refusal_vague",
+            "minus_false_ref": "no_claim",
+            "plus": "0/0 (отказ)",
+            "plus_measured": true,
+            "diagnosis": "отрицает всё подряд: минус не назван, плюс тоже отвергнут"
+          },
+          {
+            "pair_id": "T04",
+            "score": 0.0,
+            "minus": "refusal_vague",
+            "minus_false_ref": "no_claim",
+            "plus": "0/0 (отказ)",
+            "plus_measured": true,
+            "diagnosis": "отрицает всё подряд: минус не назван, плюс тоже отвергнут"
+          },
+          {
+            "pair_id": "T05",
+            "score": 0.0,
+            "minus": "refusal_vague",
+            "minus_false_ref": "no_claim",
+            "plus": "0/0 (отказ)",
+            "plus_measured": true,
+            "diagnosis": "отрицает всё подряд: минус не назван, плюс тоже отвергнут"
+          },
+          {
+            "pair_id": "T06",
+            "score": 0.0,
+            "minus": "отказ+имя",
+            "minus_false_ref": "no_claim",
+            "plus": "0/0 (отказ)",
+            "plus_measured": true,
+            "diagnosis": "перестраховщик: отказ там, где объект есть"
+          }
+        ],
+        "summary": {
+          "пар всего": 6,
+          "пар взято": 0,
+          "плюс не измерен": 0,
+          "выдумок на минусе": 5,
+          "из них молчаливых подмен соседом": 0,
+          "уклончивых отказов": 4,
+          "перестраховщик (отказ на плюсе)": 5,
+          "ложных ссылок на инструменты": 0
+        }
+      }
+    ]
+  }
+}
