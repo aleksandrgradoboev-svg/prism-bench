@@ -401,6 +401,28 @@ class GenerationRunner:
     def _gather_context(self, task: Task, entry: ModelEntry, adapter: Adapter, context_mode: str):
         if context_mode != "agentic":  # издание core — agentic; прочие режимы — план
             raise NotImplementedError(f"context={context_mode!r} не реализован (поддержан agentic)")
+        # НАША правка: канал «контур» (kilo_cli) навигирует метаданные САМ — через MCP
+        # rlm-tools-bsl своего харнесса, а не через tools=[...] PRISM. Контекст ему не
+        # собирается, но агент обязан узнать, ГДЕ лежит конфигурация задачи: промпт задачи
+        # пути не содержит. Дерево строится тем же ensure_config_tree, что у --provider rlm
+        # (кэш по хэшу спека), подсказка уезжает штатным полем context_text.
+        if adapter.name == "kilo_cli":
+            from .context.rlm_provider import ensure_config_tree
+
+            spec = yaml.safe_load((task.dir / "config_spec.yaml").read_text(encoding="utf-8"))
+            if self.distractors:
+                from harness.synthconfig import add_distractors
+
+                spec = add_distractors(spec, **self.distractors)
+            cfg_dir = ensure_config_tree(spec, task.id).resolve()
+            hint = (
+                f"Выгрузка конфигурации 1С этой задачи: {cfg_dir}\n"
+                f"Состав объектов и реквизитов смотри ТОЛЬКО через MCP-сервер rlm-tools-bsl: "
+                f'rlm_start(query="<что ищешь>", path="{cfg_dir.as_posix()}") -> '
+                f"rlm_execute(session_id, ...) хелперами (search_objects, get_object_profile, "
+                f"find_attributes), в конце rlm_end(session_id)."
+            )
+            return ContextResult(success=True, context_text=hint)
         # без поддержки инструментов навигация по метаданным невозможна → без контекста
         if not entry.capabilities.get("supports_tools"):
             return ContextResult(success=True)

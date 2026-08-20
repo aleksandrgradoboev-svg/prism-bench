@@ -93,7 +93,11 @@ def parse_events(stdout: str) -> tuple[str, dict[str, int], int]:
             tokens["input"] += int(tk.get("input") or 0)
             tokens["output"] += int(tk.get("output") or 0)
             tokens["total"] += int(tk.get("total") or 0)
-    return (texts[-1] if texts else ""), tokens, tools
+    # Последний НЕПУСТОЙ текст: после tool-вызовов модель нередко закрывает ход репликой
+    # из одних переводов строки, и буквальное texts[-1] отдаёт на оценку два символа
+    # вместо ответа (смоук B12 20.08.2026: tools=3, answer_len=2).
+    final = next((t for t in reversed(texts) if t.strip()), "")
+    return final, tokens, tools
 
 
 def _log(record: dict) -> None:

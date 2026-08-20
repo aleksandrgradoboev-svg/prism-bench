@@ -1,0 +1,55 @@
+{
+  "experiment_name": "experiment_B_20260820_150026",
+  "category": "B",
+  "timestamp": "2026-08-20T15:00:26.543081",
+  "models_used": [
+    "Контур: Kilo + правила + скиллы + RLM (локальная vLLM)"
+  ],
+  "tasks_count": 1,
+  "runs_per_task": 1,
+  "task_results": [
+    {
+      "task_id": "B12",
+      "task_name": "Поиск дубля контрагента по ИНН",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Контур: Kilo + правила + скиллы + RLM (локальная vLLM)",
+      "context_loaded": false,
+      "context_objects": [],
+      "context_analysis_cost": 0.0,
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\nСправочник `Контрагенты` имеет один реквизит `ИНН` (тип `String`). Код ниже использует запрос к справочнику с фильтром по реквизиту ИНН и исключением указанной ссылки.\n\n```1c\nФункция ПроверитьУникальностьИНН(ИНН, ИсключаемыйКонтрагент) Экспорт\n\t\n\tЗапрос = Новый Запрос;\n\tЗапрос.Текст =\n\t\t\"ВЫБРАТЬ ПЕРВЫЕ 1\n\t\t|\tКонтрагенты.Ссылка\n\t\t|ИЗ\n\t\t|\tСправочник.Контрагенты КАК Контрагенты\n\t\t|ГДЕ\n\t\t|\tКонтрагенты.ИНН = &ИНН\n\t\t|\tИ Контрагенты.Ссылка <> &ИсключаемыйКонтрагент\";\n\t\n\tЗапрос.УстановитьПараметр(\"Ипп\", ИНН);\n\tЗапрос.УстановитьПараметр(\"ИсключаемыйКонтрагент\", ИсключаемыйКонтрагент);\n\t\n\tРезультат = Запрос.Выполнить();\n\t\n\tЕсли Результат.Пустой() Тогда\n\t\tВозврат Ложь;\n\tИначе\n\t\tВозврат Истина;\n\tКонецЕсли;\n\t\nКонецФункции\n```",
+          "response_hash": "08a60630b169438b562df859a380fabb90b2598e865316788d5868cc4d14b615",
+          "tokens_input": 177259,
+          "tokens_output": 1945,
+          "tokens_total": 179204,
+          "elapsed_time": 25.530394792556763,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "08a60630b169438b562df859a380fabb90b2598e865316788d5868cc4d14b615",
+        "most_common_count": 1,
+        "hashes": [
+          "08a60630b169438b562df859a380fabb90b2598e865316788d5868cc4d14b615"
+        ]
+      },
+      "total_tokens": 179204,
+      "total_cost": 0.0,
+      "avg_time": 25.53
+    }
+  ],
+  "total_tokens": 179204,
+  "total_cost": 0.0,
+  "total_time": 0.0
+}
