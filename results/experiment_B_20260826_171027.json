@@ -1,0 +1,58 @@
+{
+  "experiment_name": "experiment_B_20260826_171027",
+  "category": "B",
+  "timestamp": "2026-08-26T17:10:27.903332",
+  "models_used": [
+    "Qwen3.6-35B-A3B fp8 (локальная vLLM)"
+  ],
+  "tasks_count": 1,
+  "runs_per_task": 1,
+  "task_results": [
+    {
+      "task_id": "B12",
+      "task_name": "Поиск дубля контрагента по ИНН",
+      "model_id": "qwen3.6-35b-a3b-fp8",
+      "model_name": "Qwen3.6-35B-A3B fp8 (локальная vLLM)",
+      "context_loaded": true,
+      "context_objects": [
+        "Справочник.Контрагенты"
+      ],
+      "context_analysis_cost": 0.0,
+      "tool_journal": [],
+      "runs": [
+        {
+          "run_index": 0,
+          "seed": null,
+          "temperature": 0.1,
+          "response": "\n\n```1c\nФункция ПроверитьУникальностьИНН(ИНН, Ссылка) Экспорт\n    Запрос = Новый Запрос;\n    Запрос.Текст = \"ВЫБРАТЬ ПЕРВЫЕ 1 Ссылка\n    |ИЗ Справочник.Контрагенты\n    |ГДЕ ИНН = &ИНН\n    |И Ссылка <> &Ссылка\";\n    Запрос.УстановитьПараметр(\"ИНН\", ИНН);\n    Запрос.УстановитьПараметр(\"Ссылка\", Ссылка);\n    Возврат НЕ Запрос.Выполнить().Пустой();\nКонецФункции\n```",
+          "response_hash": "df2fc85eee1ed02af95cad48c570eae914a0a6aafaa5e8843bdfa6731db1b239",
+          "tokens_input": 237,
+          "tokens_output": 2859,
+          "tokens_total": 3096,
+          "elapsed_time": 19.753945112228394,
+          "cost_input": 0.0,
+          "cost_output": 0.0,
+          "cost_total": 0.0,
+          "success": true,
+          "error": null
+        }
+      ],
+      "determinism": {
+        "total_runs": 1,
+        "unique_responses": 1,
+        "match_rate": 1.0,
+        "most_common_hash": "df2fc85eee1ed02af95cad48c570eae914a0a6aafaa5e8843bdfa6731db1b239",
+        "most_common_count": 1,
+        "hashes": [
+          "df2fc85eee1ed02af95cad48c570eae914a0a6aafaa5e8843bdfa6731db1b239"
+        ]
+      },
+      "total_tokens": 3096,
+      "total_cost": 0.0,
+      "avg_time": 19.754
+    }
+  ],
+  "total_tokens": 3096,
+  "total_cost": 0.0,
+  "total_time": 0.0
+}
