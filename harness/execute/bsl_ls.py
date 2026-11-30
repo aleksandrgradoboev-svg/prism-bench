@@ -26,6 +26,7 @@ from urllib.parse import unquote, urlparse
 
 from pydantic import BaseModel
 
+from harness.execute.runner import docker_user_args
 from harness.loaders import PRISM
 
 VERSION = "0.29.0"
@@ -117,8 +118,7 @@ class DockerBSL(BaseModel):
             "run",
             "--rm",
             "--network=none",
-            "--user",
-            f"{os.getuid()}:{os.getgid()}",
+            *docker_user_args(),  # НАША правка: на Windows-хосте getuid нет
             "-v",
             f"{src_dir}:/src:ro",
             "-v",

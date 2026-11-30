@@ -57,7 +57,9 @@ SANDBOX_OPTS = ["--network=none", "--memory=256m", "--cpus=1", "--pids-limit=128
 def _decode(raw: bytes | None) -> str:
     if not raw:
         return ""
-    for enc in ("utf-8", "cp866", "cp1251"):
+    if os.name == "posix":  # НАША правка: на POSIX вывод — UTF-8, как text=True у вендора
+        return raw.decode("utf-8", errors="replace")
+    for enc in ("utf-8", "cp866", "cp1251"):  # Windows: OneScript в консоли пишет в OEM (cp866)
         try:
             return raw.decode(enc)
         except UnicodeDecodeError:
@@ -90,48 +92,197 @@ def _cpu_limiter(cpu_seconds: int):
     return apply
 
 
-def _budget(timeout: int) -> dict:
-    """Аргументы subprocess.run под бюджет кандидата — по платформе.
+def _spawn(cmd: list[str], timeout: int):
+    """Запустить кандидата под бюджетом: ПРОЦЕССОРНОЕ время `timeout` + сторож по часам ×WALL_FACTOR.
 
-    НАША правка (Windows). На POSIX — как у вендора: лимит ПРОЦЕССОРНОГО времени в дочернем
-    процессе (`_cpu_limiter`) и сторож по часам с запасом WALL_FACTOR. На Windows
-    `preexec_fn` не поддерживается (subprocess падает), а `resource` отсутствует: остаётся
-    прежнее поведение форка — один сторож по часам, без множителя, иначе кандидат получил бы
-    впятеро больше времени и никакого лимита CPU. Лимит CPU под Windows — дело песочницы
-    (контейнер), а не этого раннера.
+    НАША правка — единая точка запуска на обеих платформах (семантика вендора одна):
+    - POSIX — как у вендора: `subprocess.run` + `_cpu_limiter` в дочернем процессе;
+    - Windows — `preexec_fn` и `resource` там нет, лимит CPU ставит Job Object (`_spawn_windows`).
+    Возвращает CompletedProcess (вывод байтами); сторож по часам — `subprocess.TimeoutExpired`.
     """
     if os.name == "posix":
-        return {"timeout": timeout * WALL_FACTOR, "preexec_fn": _cpu_limiter(timeout)}
-    return {"timeout": timeout}
+        return subprocess.run(
+            cmd,
+            capture_output=True,
+            timeout=timeout * WALL_FACTOR,
+            preexec_fn=_cpu_limiter(timeout),
+        )
+    return _spawn_windows(cmd, timeout)
 
 
-def _on_wall_timeout() -> ExecResult:
-    """Что значит срабатывание сторожа по часам — по платформе.
+def _spawn_windows(cmd: list[str], cpu_seconds: int):  # pragma: no cover — только Windows
+    """Windows: процесс в Job Object с лимитом пользовательского CPU-времени (НАША правка).
 
-    POSIX (вендор): бюджет кандидата — процессорное время, сторож по часам стоит впятеро выше и
-    ловит только зависшее окружение → «не измерено» (timed_out). Windows (НАША правка): сторож по
-    часам и ЕСТЬ бюджет кандидата (лимита CPU нет, см. `_budget`), поэтому его срабатывание — вина
-    кода (cpu_exhausted), иначе вечный цикл на Windows уходил бы в «ось не измерена» вместо нуля.
-    Под нагрузкой машины это строже POSIX — та же цена, что у форка до вливания вендора.
+    `JOB_OBJECT_LIMIT_PROCESS_TIME` — система сама завершает процесс, исчерпавший лимит
+    (замер 30.11.2026: код 0xC0000044, STATUS_QUOTA_EXCEEDED; снимает с запаздыванием в секунды).
+    Вердикт «исчерпан» выносится не по коду возврата и не по факту снятия, а по учёту времени
+    задания (`QueryInformationJobObject`, user + kernel) — атрибут `cpu_s` результата.
+    Допущение: процесс попадает в задание сразу после старта, а не приостановленным (это
+    потребовало бы недокументированного NtResumeProcess). Доли секунды до привязки в учёт не
+    входят, а дочерний процесс, порождённый в эти доли, ушёл бы из-под задания — OneScript
+    дочерних процессов при старте не порождает. `KILL_ON_JOB_CLOSE` — не переживёт харнесс.
     """
-    if os.name == "posix":
-        return ExecResult(timed_out=True)
-    return ExecResult(cpu_exhausted=True)
+    import ctypes
+    from ctypes import wintypes
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateJobObjectW.restype = wintypes.HANDLE
+    k32.CreateJobObjectW.argtypes = (ctypes.c_void_p, wintypes.LPCWSTR)
+    k32.SetInformationJobObject.argtypes = (
+        wintypes.HANDLE,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+    )
+    k32.QueryInformationJobObject.argtypes = (
+        wintypes.HANDLE,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+    )
+    k32.AssignProcessToJobObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
+    k32.CloseHandle.argtypes = (wintypes.HANDLE,)
+
+    class _Basic(ctypes.Structure):
+        _fields_ = [
+            ("PerProcessUserTimeLimit", ctypes.c_int64),
+            ("PerJobUserTimeLimit", ctypes.c_int64),
+            ("LimitFlags", wintypes.DWORD),
+            ("MinimumWorkingSetSize", ctypes.c_size_t),
+            ("MaximumWorkingSetSize", ctypes.c_size_t),
+            ("ActiveProcessLimit", wintypes.DWORD),
+            ("Affinity", ctypes.c_size_t),
+            ("PriorityClass", wintypes.DWORD),
+            ("SchedulingClass", wintypes.DWORD),
+        ]
+
+    class _Io(ctypes.Structure):
+        _fields_ = [(n, ctypes.c_uint64) for n in ("r", "w", "o", "rb", "wb", "ob")]
+
+    class _Extended(ctypes.Structure):
+        _fields_ = [
+            ("BasicLimitInformation", _Basic),
+            ("IoInfo", _Io),
+            ("ProcessMemoryLimit", ctypes.c_size_t),
+            ("JobMemoryLimit", ctypes.c_size_t),
+            ("PeakProcessMemoryUsed", ctypes.c_size_t),
+            ("PeakJobMemoryUsed", ctypes.c_size_t),
+        ]
+
+    class _Accounting(ctypes.Structure):
+        _fields_ = [
+            ("TotalUserTime", ctypes.c_int64),
+            ("TotalKernelTime", ctypes.c_int64),
+            ("ThisPeriodTotalUserTime", ctypes.c_int64),
+            ("ThisPeriodTotalKernelTime", ctypes.c_int64),
+            ("TotalPageFaultCount", wintypes.DWORD),
+            ("TotalProcesses", wintypes.DWORD),
+            ("ActiveProcesses", wintypes.DWORD),
+            ("TotalTerminatedProcesses", wintypes.DWORD),
+        ]
+
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+
+    # Задание недоступно (харнесс сам в задании без права вложения — контейнер, CI) — прогон
+    # НЕ падает: остаётся сторож по часам, а результат помечен cpu_budget_enforced=False.
+    job = k32.CreateJobObjectW(None, None)
+    enforced, why = bool(job), "CreateJobObjectW"
+    try:
+        if enforced:
+            info = _Extended()
+            info.BasicLimitInformation.PerProcessUserTimeLimit = int(cpu_seconds * 10_000_000)
+            info.BasicLimitInformation.LimitFlags = 0x2 | 0x2000  # PROCESS_TIME | KILL_ON_JOB_CLOSE
+            enforced = bool(
+                k32.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info))
+            )
+            why = "SetInformationJobObject"
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if enforced:
+            # дескриптор по pid, а не приватный Popen._handle: SET_QUOTA | TERMINATE | QUERY_LIMITED
+            handle = k32.OpenProcess(0x0100 | 0x0001 | 0x1000, False, proc.pid)
+            enforced = bool(handle) and bool(k32.AssignProcessToJobObject(job, handle))
+            why = "AssignProcessToJobObject"
+            if handle:
+                k32.CloseHandle(handle)
+        if not enforced:
+            _warn_no_cpu_budget(why, ctypes.get_last_error())
+        try:
+            out, err = proc.communicate(timeout=cpu_seconds * WALL_FACTOR)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.communicate()
+            raise
+        res = subprocess.CompletedProcess(cmd, proc.returncode, stdout=out, stderr=err)
+        res.cpu_s = None
+        if enforced:
+            acc = _Accounting()
+            if k32.QueryInformationJobObject(job, 1, ctypes.byref(acc), ctypes.sizeof(acc), None):
+                # user + kernel — как RLIMIT_CPU вендора на POSIX (лимит задания — только user,
+                # он лишь страховка снятия; вердикт выносит учёт)
+                res.cpu_s = (acc.TotalUserTime + acc.TotalKernelTime) / 10_000_000
+        res.cpu_budget_enforced = enforced
+        return res
+    finally:
+        if job:
+            k32.CloseHandle(job)
 
 
-def _with_cpu_flag(proc) -> ExecResult:
+_NO_BUDGET_WARNED = False
+
+
+def _warn_no_cpu_budget(step: str, code: int) -> None:  # pragma: no cover — среда без заданий
+    """Один раз за процесс: бюджет CPU не обеспечен, работает только сторож по часам."""
+    global _NO_BUDGET_WARNED
+    if not _NO_BUDGET_WARNED:
+        import warnings
+
+        warnings.warn(
+            f"Job Object недоступен ({step}, код {code}): бюджет CPU кандидатов НЕ обеспечен, "
+            f"работает только сторож по часам ×{WALL_FACTOR}",
+            RuntimeWarning,
+            stacklevel=3,
+        )
+        _NO_BUDGET_WARNED = True
+
+
+def docker_user_args() -> list[str]:
+    """`--user uid:gid` хоста для docker run — только там, где он есть (НАША правка).
+
+    На Windows-хосте `os.getuid` нет (AttributeError до запуска контейнера); там Docker Desktop
+    сам отображает права томов, и флаг не нужен.
+    """
+    if hasattr(os, "getuid") and hasattr(os, "getgid"):
+        return ["--user", f"{os.getuid()}:{os.getgid()}"]
+    return []
+
+
+# Вывод Linux-контейнера — UTF-8. text=True без кодировки на Windows-хосте декодировал бы его
+# кодовой страницей локали (cp1251) и ломал кириллицу (НАША правка).
+_DOCKER_IO = {"capture_output": True, "text": True, "encoding": "utf-8", "errors": "replace"}
+
+
+def _with_cpu_flag(proc, cpu_limit: int | None = None) -> ExecResult:
     """Результат процесса с признаком «исчерпан процессорный бюджет».
 
     Вывод приходит байтами (`text=True` снят намеренно — OneScript под Windows пишет не в
-    UTF-8), поэтому раскодируется `_decode`; строки пропускаются как есть.
+    UTF-8), поэтому раскодируется `_decode`; строки пропускаются как есть. На Windows признак
+    берётся из учёта Job Object (`cpu_s`, см. `_spawn_windows`).
     """
+    # Сравнение СТРОГОЕ, без допуска: Windows снимает процесс по лимиту с запаздыванием
+    # (замер 30.11.2026: бюджет 1/2/4 с → снят на 2,7/6,5/6,8 с CPU), учёт же к концу процесса
+    # точен. Поэтому «исчерпал» = учтённое время ≥ бюджета; лишние секунды до снятия не в зачёт,
+    # а уложившийся в бюджет не может быть помечен.
+    used = getattr(proc, "cpu_s", None)
+    by_job = cpu_limit is not None and used is not None and used >= cpu_limit
     return ExecResult(
         stdout=_decode(proc.stdout) if isinstance(proc.stdout, bytes) else proc.stdout,
         stderr=_decode(proc.stderr) if isinstance(proc.stderr, bytes) else proc.stderr,
         rc=proc.returncode,
         # docker отдаёт 152 (оболочка сообщила о сигнале), локальный запуск — отрицательный
         # код сигнала: -24 если сигнал дошёл, -9 если среда его пережила до жёсткого лимита
-        cpu_exhausted=proc.returncode in (SIGXCPU_RC, -24, -9),
+        cpu_exhausted=proc.returncode in (SIGXCPU_RC, -24, -9) or by_job,
     )
 
 
@@ -179,13 +330,11 @@ class LocalRunner(BaseModel):
         hit = measure_cache.get(k) if k else None
         if hit is not None:
             return ExecResult(**hit)
-        try:  # text=True снят намеренно, см. _with_cpu_flag / _decode
-            proc = subprocess.run(
-                [str(OSCRIPT), str(script)], capture_output=True, **_budget(timeout)
-            )
+        try:  # вывод байтами — см. _with_cpu_flag / _decode
+            proc = _spawn([str(OSCRIPT), str(script)], timeout)
         except subprocess.TimeoutExpired:
-            return _on_wall_timeout()  # зависит от нагрузки машины — не кэшируем
-        res = _with_cpu_flag(proc)
+            return ExecResult(timed_out=True)  # сторож по часам: свойство машины, не кэшируем
+        res = _with_cpu_flag(proc, timeout)
         if k:
             measure_cache.put(k, res.model_dump())
         return res
@@ -197,12 +346,10 @@ class LocalRunner(BaseModel):
         if hit is not None:
             return ExecResult(**hit)
         try:
-            proc = subprocess.run(
-                [str(OSCRIPT), "-check", str(script)], capture_output=True, **_budget(timeout)
-            )
+            proc = _spawn([str(OSCRIPT), "-check", str(script)], timeout)
         except subprocess.TimeoutExpired:
-            return _on_wall_timeout()
-        res = _with_cpu_flag(proc)
+            return ExecResult(timed_out=True)
+        res = _with_cpu_flag(proc, timeout)
         if k:
             measure_cache.put(k, res.model_dump())
         return res
@@ -218,14 +365,10 @@ class LocalRunner(BaseModel):
             stat_path.write_text(hit.pop("_stat", ""), encoding="utf-8")
             return ExecResult(**hit)
         try:
-            proc = subprocess.run(
-                [str(OSCRIPT), f"-codestat={stat_path}", str(script)],
-                capture_output=True,
-                **_budget(timeout),
-            )
+            proc = _spawn([str(OSCRIPT), f"-codestat={stat_path}", str(script)], timeout)
         except subprocess.TimeoutExpired:
-            return _on_wall_timeout()
-        res = _with_cpu_flag(proc)
+            return ExecResult(timed_out=True)
+        res = _with_cpu_flag(proc, timeout)
         if k:
             measure_cache.put(k, {**res.model_dump(), "_stat": _read_text(stat_path)})
         return res
@@ -275,8 +418,7 @@ class DockerRunner(BaseModel):
             "--name",
             container,
             *SANDBOX_OPTS,
-            "--user",
-            f"{os.getuid()}:{os.getgid()}",
+            *docker_user_args(),
             "-v",
             f"{script.parent}:/sandbox:ro",
             self.image,
@@ -286,7 +428,7 @@ class DockerRunner(BaseModel):
         ]
         try:
             proc = subprocess.run(
-                cmd, capture_output=True, text=True, timeout=timeout * WALL_FACTOR + 10
+                cmd, **_DOCKER_IO, timeout=timeout * WALL_FACTOR + 10
             )  # сторож по часам с запасом на старт контейнера
         except subprocess.TimeoutExpired:
             subprocess.run(["docker", "rm", "-f", container], capture_output=True)
@@ -311,8 +453,7 @@ class DockerRunner(BaseModel):
             "--name",
             container,
             *SANDBOX_OPTS,
-            "--user",
-            f"{os.getuid()}:{os.getgid()}",
+            *docker_user_args(),
             "-v",
             f"{script.parent}:/sandbox:ro",
             self.image,
@@ -322,9 +463,7 @@ class DockerRunner(BaseModel):
             f"oscript -check /sandbox/{script.name}",
         ]
         try:
-            proc = subprocess.run(
-                cmd, capture_output=True, text=True, timeout=timeout * WALL_FACTOR + 10
-            )
+            proc = subprocess.run(cmd, **_DOCKER_IO, timeout=timeout * WALL_FACTOR + 10)
         except subprocess.TimeoutExpired:
             subprocess.run(["docker", "rm", "-f", container], capture_output=True)
             return ExecResult(timed_out=True)
@@ -354,8 +493,7 @@ class DockerRunner(BaseModel):
             "--name",
             container,
             *SANDBOX_OPTS,
-            "--user",
-            f"{os.getuid()}:{os.getgid()}",
+            *docker_user_args(),
             "-v",
             f"{script.parent}:/sandbox:ro",
             "-v",
@@ -367,9 +505,7 @@ class DockerRunner(BaseModel):
             f"oscript -codestat=/out/{stat_path.name} /sandbox/{script.name}",
         ]
         try:
-            proc = subprocess.run(
-                cmd, capture_output=True, text=True, timeout=timeout * WALL_FACTOR + 10
-            )
+            proc = subprocess.run(cmd, **_DOCKER_IO, timeout=timeout * WALL_FACTOR + 10)
         except subprocess.TimeoutExpired:
             subprocess.run(["docker", "rm", "-f", container], capture_output=True)
             return ExecResult(timed_out=True)

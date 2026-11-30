@@ -62,18 +62,59 @@ def _require(env: dict, key: str, adapter: str) -> str:
     return val
 
 
+def _merged_ca_bundle(extra_pem: str) -> str:
+    """НАША правка: публичные корни certifi + PEM площадки одним файлом.
+
+    requests с путём в verify доверяет ТОЛЬКО этому файлу: дай ему один внутренний CA — и
+    внешние каналы (OpenRouter, AITUNNEL, Yandex) отвалятся на TLS. Поэтому склеиваем.
+    Файл кладётся во временный каталог под именем от хэша содержимого — пересобирается сам.
+    """
+    import hashlib
+    import tempfile
+
+    import certifi
+
+    with open(certifi.where(), "rb") as f:
+        public = f.read()
+    with open(extra_pem, "rb") as f:
+        extra = f.read()
+    blob = public.rstrip(b"\n") + b"\n" + extra
+    path = os.path.join(
+        tempfile.gettempdir(), f"prism-ca-{hashlib.sha256(blob).hexdigest()[:16]}.pem"
+    )
+    if not os.path.isfile(path):
+        with open(path, "wb") as f:
+            f.write(blob)
+    return path
+
+
+def _resolve_endpoint(endpoint: str | None, env: dict) -> str | None:
+    """НАША правка: endpoint "env:ИМЯ" — адрес из окружения/.env (адрес шлюза — свойство площадки)."""
+    if not endpoint or not endpoint.startswith("env:"):
+        return endpoint
+    name = endpoint[len("env:") :].strip()
+    val = env.get(name) or os.environ.get(name)
+    if not val:
+        raise AdapterConfigError(f"адрес канала: в окружении и .env нет {name}")
+    return val
+
+
 def build_adapter(
     adapter_name: str,
     *,
     endpoint: str | None = None,
     reasoning_effort: str | None = None,
+    api_key_env: str | None = None,
+    extra_body: dict | None = None,
     env: dict | None = None,
     transport: Transport | None = None,
     timeout: int = 120,
 ) -> Adapter:
-    """Сконструировать адаптер по имени. endpoint — из access.endpoint (для openai_compat);
-    reasoning_effort — из access.reasoning_effort (Responses API: "none" гасит reasoning)."""
+    """Сконструировать адаптер по имени. endpoint — из access.endpoint (для openai_compat;
+    "env:ИМЯ" — из окружения); reasoning_effort — из access.reasoning_effort (Responses API:
+    "none" гасит reasoning); api_key_env — из access.api_key_env (свой ключ канала)."""
     env = credentials_env() if env is None else env
+    endpoint = _resolve_endpoint(endpoint, env)
 
     # Потолок ожидания ответа. Медленной модели 120 с не хватает, и ретраи не спасают — каждая
     # попытка упирается в тот же потолок, прогон остаётся неполным. PRISM_HTTP_TIMEOUT поднимает
@@ -87,8 +128,13 @@ def build_adapter(
     # PRISM_PROXY_* строим транспорт с прокси, без него — None (адаптер берёт default_transport)
     if transport is None:
         proxy = env.get(_PROXY_ENV.get(adapter_name, ""))
-        if proxy:
-            transport = RequestsTransport(proxy=proxy)
+        # НАША правка: PRISM_CA_BUNDLE — PEM внутреннего CA площадки (requests не видит
+        # системное хранилище Windows). Заданный, но отсутствующий файл — ошибка сразу.
+        ca = env.get("PRISM_CA_BUNDLE") or os.environ.get("PRISM_CA_BUNDLE")
+        if ca and not os.path.isfile(ca):
+            raise AdapterConfigError(f"PRISM_CA_BUNDLE: файла нет — {ca}")
+        if proxy or ca:
+            transport = RequestsTransport(verify=_merged_ca_bundle(ca) if ca else True, proxy=proxy)
 
     if adapter_name == "openrouter":
         return OpenAICompatAdapter(
@@ -106,9 +152,18 @@ def build_adapter(
     if adapter_name == "openai_compat":
         if not endpoint:
             raise AdapterConfigError("адаптер openai_compat: не задан access.endpoint")
+        # НАША правка: свой ключ канала, если задан (иначе общий, как у вендора). Заданное имя,
+        # которого нет в окружении, — ошибка, а не тихий откат на общий ключ чужого канала.
+        if api_key_env:
+            api_key = _require(
+                {**os.environ, **env}, api_key_env, f"{adapter_name} (access.api_key_env)"
+            )
+        else:
+            api_key = env.get("OPENAI_COMPAT_API_KEY")
         return OpenAICompatAdapter(
             base_url=endpoint,
-            api_key=env.get("OPENAI_COMPAT_API_KEY"),
+            api_key=api_key,
+            extra_body=extra_body,
             transport=transport,
             timeout=timeout,
             reasoning_effort=reasoning_effort,

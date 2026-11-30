@@ -55,6 +55,8 @@ def _default_factory(model_key: str, entry: ModelEntry) -> Adapter:
         entry.access.adapter,
         endpoint=entry.access.endpoint,
         reasoning_effort=entry.access.reasoning_effort,
+        api_key_env=entry.access.api_key_env,  # НАША правка: свой ключ канала
+        extra_body=entry.access.extra_body,  # НАША правка: поля запроса канала
     )
 
 
@@ -349,7 +351,11 @@ class GenerationRunner:
         for i, seed in enumerate(seeds):
             out = with_retry(
                 lambda seed=seed: adapter.chat(
-                    entry.id, messages, temperature=temperature, max_tokens=max_tokens, seed=seed
+                    entry.api_id,
+                    messages,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                    seed=seed,
                 ),
                 retries=self.retries,
                 base_delay=self.retry_base_delay,
@@ -457,7 +463,7 @@ class GenerationRunner:
             from harness.truth.false_refs import RecordingProvider
 
             provider = RecordingProvider(provider, journal)
-        loader = AgenticContextLoader(adapter, provider, entry.id, max_context_chars=budget)
+        loader = AgenticContextLoader(adapter, provider, entry.api_id, max_context_chars=budget)
         try:
             return loader.load(task.prompt)
         finally:
