@@ -8,12 +8,24 @@
 @import url('tokens/spacing.css');
 @import url('tokens/themes.css');
 @import url('tokens/base.css');
+@import url('brand.css');
 @import url('whatsnew.css');
+@import url('leaderboard.css');
+@import url('heatmap.css');
+@import url('tasks.css');
 
 /* Скрыть на мобиле ЧЕРЕЗ CSS, а не через JS isMobile: хук возвращает false до монтирования,
    поэтому SSR/первый рендер — десктопная раскладка, а useEffect потом переключает на мобилу →
    виден флэш (мелькает десктоп-шапка при загрузке и переходах). CSS применяется до отрисовки. */
 @media (max-width: 720px) { .hide-mobile { display: none !important; } }
+/* Пара к предыдущему: показать только на узком экране. Нужен там, где элемент меняет место
+   в раскладке, а не просто прячется: рендерим оба положения и выбираем медиазапросом. */
+.show-mobile { display: none; }
+.show-mobile-inline { display: none; }
+@media (max-width: 720px) {
+  .show-mobile { display: block; }
+  .show-mobile-inline { display: inline; }
+}
 
 /* Раскладка шапки — ТОЛЬКО через CSS-медиазапросы, не через JS isMobile.
    Иначе на мобиле первый рендер (SSR + гидрация) приходит десктопным, и useEffect

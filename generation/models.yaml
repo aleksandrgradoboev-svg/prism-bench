@@ -156,14 +156,15 @@ models:
       supports_tools: true               # function calling работает (проверено)
 
   qwen36:
-    id: "qwen3.6-35b-a3b/latest"         # Yandex Cloud Responses API
+    id: "qwen3.6-35b-a3b"                # канал — AITUNNEL (openai_compat); id сверен по GET /v1/models
     name: "Qwen3.6-35B-A3B"
     vendor: alibaba
     weights: open
     released: "2026-04"
-    access:
-      adapter: yandex_responses
-      reasoning_effort: "none"           # гасим reasoning: быстрее и дешевле, на качество кода влияет слабо
+    access:                              # переезд с Yandex Responses (там кончилась квота), модель та же
+      adapter: openai_compat
+      endpoint: "https://api.aitunnel.ru/v1"
+      reasoning_effort: "none"           # гасим reasoning: канал ручку слушает (0 токенов рассуждения, проверено)
     capabilities:
       context_window: 262144
       supports_seed: false
@@ -388,6 +389,20 @@ models:
       supports_seed: false
       supports_tools: true
 
+  sonnet55:
+    id: "claude-sonnet-5.5"              # канал — AITUNNEL (openai_compat); id сверен по GET /v1/models
+    name: "Claude Sonnet 5.5"
+    vendor: anthropic
+    weights: proprietary
+    released: "2026-09-29"
+    access:
+      adapter: openai_compat
+      endpoint: "https://api.aitunnel.ru/v1"
+    capabilities:
+      context_window: 1000000
+      supports_seed: false
+      supports_tools: true
+
   gpt56_terra:
     id: "gpt-5.6-terra"                  # канал — AITUNNEL (openai_compat); id сверен по GET /v1/models
     name: "GPT-5.6 Terra"
@@ -587,6 +602,332 @@ models:
       context_window: 1000000
       supports_seed: false
       supports_tools: true               # reasoning-модель: для кат. B поднимать max_tokens
+
+  gemini37_flash:
+    id: "gemini-3.7-flash"               # канал — AITUNNEL (openai_compat); id сверен по странице модели
+    name: "Gemini 3.7 Flash"
+    vendor: google
+    weights: proprietary
+    released: "2026-08-13"
+    access:
+      adapter: openai_compat
+      endpoint: "https://api.aitunnel.ru/v1"
+    capabilities:
+      context_window: 1048576
+      supports_seed: false
+      supports_tools: true               # reasoning-модель: для кат. B поднимать max_tokens
+
+  qwen38_flash:
+    id: "qwen3.8-flash"                  # канал — AITUNNEL (openai_compat); id сверен по странице модели
+    name: "Qwen3.8 Flash"
+    vendor: alibaba
+    weights: open
+    released: "2026-08-26"
+    access:
+      adapter: openai_compat
+      endpoint: "https://api.aitunnel.ru/v1"
+    capabilities:
+      context_window: 1000000
+      supports_seed: false
+      supports_tools: true               # reasoning-модель: для кат. B поднимать max_tokens
+
+  glm53_flash:
+    id: "glm-5.3-flash"                  # канал — AITUNNEL (openai_compat); id сверен по странице модели
+    name: "GLM 5.3 Flash"
+    vendor: zhipu
+    weights: open
+    released: "2026-08-26"
+    access:
+      adapter: openai_compat
+      endpoint: "https://api.aitunnel.ru/v1"
+    capabilities:
+      context_window: 1048576
+      supports_seed: false
+      supports_tools: true               # reasoning-модель: для кат. B поднимать max_tokens
+
+  glm53:
+    id: "glm-5.3"                        # канал — AITUNNEL (openai_compat); id сверен по странице модели
+    name: "GLM 5.3"
+    vendor: zhipu
+    weights: open
+    released: "2026-08-18"
+    access:
+      adapter: openai_compat
+      endpoint: "https://api.aitunnel.ru/v1"
+    capabilities:
+      context_window: 1048576
+      supports_seed: false
+      supports_tools: true               # reasoning-модель (флагман Zhipu): для кат. B поднимать max_tokens
+
+  qwen38_27b:
+    id: "qwen3.8-27b"                    # канал — AITUNNEL (openai_compat); id сверен по странице модели
+    name: "Qwen3.8 27b"
+    vendor: alibaba
+    weights: open
+    released: "2026-08-14"
+    access:
+      adapter: openai_compat
+      endpoint: "https://api.aitunnel.ru/v1"
+    capabilities:
+      context_window: 262144
+      supports_seed: false
+      supports_tools: true               # reasoning-модель: для кат. B поднимать max_tokens
+
+  grok46:
+    id: "grok-4.6"                       # канал — AITUNNEL (openai_compat); id сверен по странице модели
+    name: "Grok 4.6"
+    vendor: xai
+    weights: proprietary
+    released: "2026-08-12"
+    access:
+      adapter: openai_compat
+      endpoint: "https://api.aitunnel.ru/v1"
+    capabilities:
+      context_window: 500000
+      supports_seed: false
+      supports_tools: true               # reasoning-модель: для кат. B поднимать max_tokens
+
+  gemini38_flash:
+    id: "gemini-3.8-flash"               # канал — AITUNNEL (openai_compat); id сверен по GET /v1/models
+    name: "Gemini 3.8 Flash"
+    vendor: google
+    weights: proprietary
+    released: "2026-09-02"
+    access:
+      adapter: openai_compat
+      endpoint: "https://api.aitunnel.ru/v1"
+    capabilities:
+      context_window: 1000000
+      supports_seed: false
+      supports_tools: true
+
+  qwen38_max_0902:
+    id: "qwen3.8-max-0902"               # канал — AITUNNEL (openai_compat); id сверен по GET /v1/models
+    name: "Qwen3.8 Max 0902"
+    vendor: alibaba
+    weights: proprietary                 # снимок того же закрытого Max-класса, что и qwen38_max:
+                                         # веса по-прежнему не выложены. Появятся — переключить на open
+    released: "2026-09-02"               # дата снимка в id; карточка канала показывает 03.09.2026
+    access:
+      adapter: openai_compat
+      endpoint: "https://api.aitunnel.ru/v1"
+    capabilities:
+      context_window: 1000000
+      supports_seed: false
+      supports_tools: true               # дообучен на коде и агентной работе: для кат. B держать max_tokens высоким
+
+  gpt6_astra:
+    id: "gpt-6-astra"                    # канал — AITUNNEL (openai_compat); id сверен по GET /v1/models
+    name: "GPT-6 Astra"
+    vendor: openai
+    weights: proprietary
+    released: "2026-09-03"
+    access:
+      adapter: openai_compat
+      endpoint: "https://api.aitunnel.ru/v1"
+    capabilities:
+      context_window: 1100000
+      supports_seed: false
+      supports_tools: true               # reasoning-флагман: рассуждения идут в выходной бюджет
+
+  gpt56_luna_max:
+    id: "gpt-5.6-luna"                   # канал — AITUNNEL (openai_compat); id сверен по GET /v1/models
+    name: "GPT-5.6 Luna Max"
+    vendor: openai
+    weights: proprietary
+    released: "2026-07-09"               # GA тира GPT-5.6 (Sol/Terra/Luna) — одна дата на семейство
+    access:
+      adapter: openai_compat
+      endpoint: "https://api.aitunnel.ru/v1"
+      reasoning_effort: "max"            # отдельного SKU «Luna Max» у OpenAI НЕТ: это та же Luna
+                                         # на предельном уровне рассуждений (шкала none…max)
+    capabilities:
+      context_window: 1050000
+      supports_seed: false
+      supports_tools: true               # рассуждения идут в выходной бюджет: для кат. B держать max_tokens высоким
+
+  deepseek_flash_41:
+    id: "deepseek-v4.1-flash"            # канал — AITUNNEL (openai_compat); id сверен по GET /v1/models
+    name: "DeepSeek V4.1 Flash"
+    vendor: deepseek
+    weights: open
+    released: "2026-09-10"
+    access:
+      adapter: openai_compat
+      endpoint: "https://api.aitunnel.ru/v1"
+    capabilities:
+      context_window: 1000000
+      supports_seed: false
+      supports_tools: true
+
+  grok47:
+    id: "grok-4.7"                       # канал — AITUNNEL (openai_compat); id сверен по GET /v1/models
+    name: "Grok 4.7"
+    vendor: xai
+    weights: proprietary
+    released: "2026-09-21"
+    access:
+      adapter: openai_compat
+      endpoint: "https://api.aitunnel.ru/v1"
+    capabilities:
+      context_window: 500000
+      supports_seed: false
+      supports_tools: true               # reasoning-модель: для кат. B поднимать max_tokens
+
+  mimo26_pro:
+    id: "mimo-v2.6-pro"                  # канал — AITUNNEL (openai_compat); id сверен по GET /v1/models
+    name: "MiMo-V2.6 Pro"
+    vendor: xiaomi
+    weights: open                        # веса на HF: XiaomiMiMo/MiMo-V2.6-Pro-RL
+    released: "2026-09-21"
+    access:
+      adapter: openai_compat
+      endpoint: "https://api.aitunnel.ru/v1"
+    capabilities:
+      context_window: 1048576
+      supports_seed: false
+      supports_tools: true               # reasoning-модель: function calling заявлен; риск на агентной B (как Qwen3.6/MiniMax)
+
+  opus55:
+    id: "claude-opus-5.5"                # канал — AITUNNEL (openai_compat); id сверен по GET /v1/models
+    name: "Claude Opus 5.5"
+    vendor: anthropic
+    weights: proprietary
+    released: "2026-09-22"
+    access:
+      adapter: openai_compat
+      endpoint: "https://api.aitunnel.ru/v1"
+    capabilities:
+      context_window: 1000000
+      supports_seed: false
+      supports_tools: true               # reasoning-модель, флагман Anthropic
+
+  gpt6_sol:
+    id: "gpt-6-sol"                      # канал — AITUNNEL (openai_compat); id сверен по GET /v1/models
+    name: "GPT-6 Sol"
+    vendor: openai
+    weights: proprietary
+    released: "2026-09-22"               # GA тира GPT-6 Sol/Luna — одна дата на семейство
+    access:
+      adapter: openai_compat
+      endpoint: "https://api.aitunnel.ru/v1"
+    capabilities:
+      context_window: 1050000
+      supports_seed: false
+      supports_tools: true               # reasoning-модель (флагман тира): рассуждения идут в выходной бюджет
+
+  gpt6_luna:
+    id: "gpt-6-luna"                     # канал — AITUNNEL (openai_compat); id сверен по GET /v1/models
+    name: "GPT-6 Luna"
+    vendor: openai
+    weights: proprietary
+    released: "2026-09-22"               # GA тира GPT-6 Sol/Luna — одна дата на семейство
+    access:
+      adapter: openai_compat
+      endpoint: "https://api.aitunnel.ru/v1"
+    capabilities:
+      context_window: 1050000
+      supports_seed: false
+      supports_tools: true
+
+  gpt61_sol:
+    id: "gpt-6.1-sol"                    # канал — AITUNNEL (openai_compat); id сверен по GET /v1/models
+    name: "GPT-6.1 Sol"
+    vendor: openai
+    weights: proprietary
+    released: "2026-09-29"               # дата релиза со страницы модели в AITUNNEL
+    access:
+      adapter: openai_compat
+      endpoint: "https://api.aitunnel.ru/v1"
+    capabilities:
+      context_window: 1100000
+      supports_seed: false
+      supports_tools: true
+
+  gpt61_sol_pro:
+    id: "gpt-6.1-sol-pro"                # канал — AITUNNEL (openai_compat); id сверен по GET /v1/models
+    name: "GPT-6.1 Sol Pro"
+    vendor: openai
+    weights: proprietary
+    released: "2026-09-29"
+    access:
+      adapter: openai_compat
+      endpoint: "https://api.aitunnel.ru/v1"
+    capabilities:
+      context_window: 1100000
+      supports_seed: false
+      supports_tools: true
+
+  gemini4_argon:
+    id: "gemini-4-argon"                 # канал — AITUNNEL (openai_compat); id сверен по GET /v1/models
+    name: "Gemini 4 Argon"
+    vendor: google
+    weights: proprietary
+    released: "2026-10-13"               # дата появления в AITUNNEL (created в /v1/models), не сверена с вендором
+    access:
+      adapter: openai_compat
+      endpoint: "https://api.aitunnel.ru/v1"
+    capabilities:
+      context_window: 1000000            # 1M по карточке AITUNNEL
+      supports_seed: false
+      supports_tools: true               # флагман, вывод 4000 ₽/1M: гонять с низким параллелизмом (предоплата по max_tokens)
+
+  haiku55:
+    id: "claude-haiku-5.5"               # канал — AITUNNEL (openai_compat); id сверен по GET /v1/models
+    name: "Claude Haiku 5.5"
+    vendor: anthropic
+    weights: proprietary
+    released: "2026-10-07"               # дата появления в AITUNNEL (created в /v1/models), не сверена с вендором
+    access:
+      adapter: openai_compat
+      endpoint: "https://api.aitunnel.ru/v1"
+    capabilities:
+      context_window: 1000000            # 1M по карточке AITUNNEL
+      supports_seed: false
+      supports_tools: true
+
+  kimi31_pro:
+    id: "kimi-k3.1-pro"                  # канал — AITUNNEL (openai_compat); id сверен по GET /v1/models
+    name: "Kimi K3.1 Pro"
+    vendor: moonshot
+    weights: open                        # open-weight по описанию OpenRouter
+    released: "2026-10-23"               # дата появления в AITUNNEL (created в /v1/models), не сверена с вендором
+    access:
+      adapter: openai_compat
+      endpoint: "https://api.aitunnel.ru/v1"
+    capabilities:
+      context_window: 1000000            # 1M по карточке AITUNNEL
+      supports_seed: false
+      supports_tools: true
+
+  deepseek_flash_41_1017:
+    id: "deepseek-v4.1-flash-1017"       # канал — AITUNNEL (openai_compat); id сверен по GET /v1/models
+    name: "DeepSeek V4.1 Flash 1017"
+    vendor: deepseek
+    weights: open
+    released: "2026-10-17"               # закреплённый снимок от 17.10; пара к deepseek_flash_41 для дрейфа версий
+    access:
+      adapter: openai_compat
+      endpoint: "https://api.aitunnel.ru/v1"
+    capabilities:
+      context_window: 1000000
+      supports_seed: false
+      supports_tools: true
+
+  mistral_large4:
+    id: "mistral-large-4-0"              # канал — AITUNNEL (openai_compat); id сверен по GET /v1/models
+    name: "Mistral Large 4"
+    vendor: mistral
+    weights: open                        # заявлена open-weight; на 25.10 только API-превью, веса обещаны
+                                         # к концу октября под своей лицензией (не Apache, как у Large 3)
+    released: "2026-10-06"               # дата появления в AITUNNEL (created в /v1/models), не сверена с вендором
+    access:
+      adapter: openai_compat
+      endpoint: "https://api.aitunnel.ru/v1"
+    capabilities:
+      context_window: 1048576            # по OpenRouter
+      supports_seed: false
+      supports_tools: true
 
 # Примеры будущих записей (раскомментировать при подключении адаптера):
 #

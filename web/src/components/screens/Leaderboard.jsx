@@ -11,18 +11,60 @@ import { VendorLogo } from '../prism/VendorLogo.jsx';
 import { EconomyView } from './Economy.jsx';
 import { LeaderChart, TableExport, SummaryTableSvg, ScoresTableSvg } from '../prism/LeaderChart.jsx';
 import { useIsMobile } from '../../lib/useMediaQuery.js';
+import { DONATE_URL } from '../../lib/links.js';
+import { EditionNotice } from '../prism/EditionNotice.jsx';
 
 const BASE = import.meta.env.BASE_URL;
 
 // закреплённая слева колонка (имя модели остаётся видимым при горизонтальной прокрутке)
 const stickyLeft = (bg) => ({ position: 'sticky', left: 0, zIndex: 1, background: bg });
 
-// **жирный** внутри строки журнала → <b> (единственная разметка, которую поддерживаем)
-const inlineBold = (text) => String(text).split(/(\*\*[^*]+\*\*)/g).map((p, i) =>
-  p.startsWith('**') && p.endsWith('**') ? <b key={i}>{p.slice(2, -2)}</b> : p);
+// **жирный** внутри строки журнала → <b> (единственная разметка, которую поддерживаем).
+// links — {имя модели: адрес карточки}: такое жирное имя становится ссылкой на карточку.
+// Разметка записей журнала: **жирный** (имя модели превращается в ссылку на её карточку)
+// и markdown-ссылка [текст](url) — ею записи ссылаются на отчёты и внешние материалы.
+const inlineBold = (text, links) => String(text).split(/(\*\*[^*]+\*\*|\[[^\]]+\]\([^)]+\))/g).map((p, i) => {
+  if (p.startsWith('**') && p.endsWith('**')) {
+    const name = p.slice(2, -2);
+    return links?.[name]
+      ? <a key={i} className="changelog-model-link" href={links[name]}><b>{name}</b></a>
+      : <b key={i}>{name}</b>;
+  }
+  const md = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(p);
+  if (md) {
+    const ext = /^https?:/.test(md[2]);
+    return <a key={i} className="changelog-model-link" href={md[2]}
+      target={ext ? '_blank' : undefined} rel={ext ? 'noopener noreferrer' : undefined}>{md[1]}</a>;
+  }
+  return p;
+});
+const modelLinks = (e) => Object.fromEntries((e.models || []).map((m) => [m.name, `${BASE}m/${m.id}/`]));
+
+// две ленты в одной: курируемые записи журнала и релизы. Релиз, выпущенный в день записи,
+// не дублирует её строкой, а прикрепляется к ней чипом версии — одна дата, одна карточка.
+const mergeTimeline = (entries, releases) => {
+  const out = [];
+  const byDate = new Map();
+  for (const e of entries || []) {
+    const item = { ...e, kind: 'entry', releases: [] };
+    out.push(item);
+    if (!byDate.has(e.date)) byDate.set(e.date, item);
+  }
+  for (const r of releases || []) {
+    const host = byDate.get(r.date);
+    if (host) host.releases.push(r); else out.push(r);
+  }
+  return out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+};
+
+// чип версии со ссылкой на релиз в GitHub
+const ReleaseTag = ({ release }) => (
+  <a className="changelog-release-tag" href={release.url} target="_blank" rel="noopener noreferrer"
+     title={`релиз ${release.version} на GitHub`}>{release.version}</a>
+);
 
 // модалка журнала: весь список записей, закрывается по фону / Esc / крестику
-function ChangelogModal({ entries, onClose }) {
+function ChangelogModal({ entries, releases, onClose }) {
   React.useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') onClose(); };
     document.addEventListener('keydown', onKey);
@@ -39,22 +81,50 @@ function ChangelogModal({ entries, onClose }) {
         </div>
         <div className="cl-modal-body">
           <p className="cl-modal-intro">
-            Мы регулярно добавляем новые модели и задачи и пересчитываем оценки —
-            поэтому <b>лидерборд постоянно меняется</b>. Здесь видно, что и когда поменялось.
+            Здесь собраны <b>основные события PRISM</b>: новые модели, задачи,
+            пересчёты оценок и итоги выпусков.
           </p>
           <div className="changelog-list">
-            {entries.map((e, i) => (
+            {mergeTimeline(entries, releases).map((e, i) => e.kind === 'release' ? (
+              <article key={e.version} className="changelog-entry is-release">
+                <div className="changelog-date">
+                  <span>{e.dateFull}</span>
+                  <ReleaseTag release={e} />
+                </div>
+                <a className="changelog-release-title" href={e.url} target="_blank" rel="noopener noreferrer">
+                  {e.title || 'релиз на GitHub'} <span aria-hidden="true">→</span>
+                </a>
+              </article>
+            ) : (
               <article key={e.date} className={i === 0 ? 'changelog-entry is-latest' : 'changelog-entry'}>
-                <div className="changelog-date">{e.dateFull}</div>
+                <div className="changelog-date">
+                  <span>{e.dateFull}</span>
+                  {(e.releases.length > 0 || e.version) && (
+                    <span className="changelog-versions">
+                      {e.releases.map((r) => <ReleaseTag key={r.version} release={r} />)}
+                      {/* Версия объявлена в записи, а тега ещё нет: показываем чип без ссылки,
+                          иначе она вела бы на несуществующую страницу релиза. */}
+                      {e.version && !e.releases.some((r) => r.version === e.version) && (
+                        <span className="changelog-release-tag" title={`версия ${e.version}`}>{e.version}</span>
+                      )}
+                    </span>
+                  )}
+                </div>
                 <h3 className="changelog-title">{inlineBold(e.title)}</h3>
-                {e.summary && <p className="changelog-summary">{inlineBold(e.summary)}</p>}
-                {e.items?.length > 0 && <ul className="changelog-items">{e.items.map((it, j) => <li key={j}>{inlineBold(it)}</li>)}</ul>}
+                {e.summary && <p className="changelog-summary">{inlineBold(e.summary, modelLinks(e))}</p>}
+                {e.items?.length > 0 && <ul className="changelog-items">{e.items.map((it, j) => <li key={j}>{inlineBold(it, modelLinks(e))}</li>)}</ul>}
+                {/* Абзацы после списка: итоги записи. Раньше парсер приклеивал их к
+                    последнему пункту, и вывод читался как один разбухший пункт. */}
+                {e.outro?.map((t, j) => <p key={j} className="changelog-summary">{inlineBold(t, modelLinks(e))}</p>)}
               </article>
             ))}
           </div>
         </div>
         <div className="cl-modal-foot">
           <a href="https://github.com/genlab-1c/prism/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">полный список изменений на GitHub →</a>
+          <a className="cl-modal-rss" href={`${BASE}feed.xml`} target="_blank" rel="noopener noreferrer">
+            <Icon name="rss" size={13} stroke={2} /> подписаться через RSS
+          </a>
         </div>
       </div>
     </div>
@@ -62,19 +132,25 @@ function ChangelogModal({ entries, onClose }) {
 }
 
 // лента «что нового»: тонкая строка с верхней записью; по клику — модалка со всем журналом
-function WhatsNew({ entries }) {
+function WhatsNew({ entries, releases }) {
   const [open, setOpen] = React.useState(false);
   const entry = entries?.[0];
   if (!entry) return null;
   return (
     <>
+      <div className="whatsnew-row">
       <button className="whatsnew" onClick={() => setOpen(true)} aria-label="Что нового — открыть журнал изменений">
         <span className="whatsnew-eyebrow"><span className="whatsnew-dot" />что нового</span>
         <span className="whatsnew-date">{entry.dateShort}</span>
         <span className="whatsnew-title">{inlineBold(entry.title)}</span>
         <span className="whatsnew-more">все изменения <span className="whatsnew-arrow">→</span></span>
       </button>
-      {open && <ChangelogModal entries={entries} onClose={() => setOpen(false)} />}
+      <a className="whatsnew-rss" href={`${BASE}feed.xml`} target="_blank" rel="noopener noreferrer"
+         title="RSS-лента изменений" aria-label="RSS-лента изменений">
+        <Icon name="rss" size={14} stroke={2} />
+      </a>
+      </div>
+      {open && <ChangelogModal entries={entries} releases={releases} onClose={() => setOpen(false)} />}
     </>
   );
 }
@@ -161,7 +237,7 @@ function Segmented({ items, value, onChange }) {
   );
 }
 
-function Identity({ m, size = 38, gap = 13, wrap = false, nameSize = 15 }) {
+function Identity({ m, size = 38, gap = 13, wrap = false, nameSize = 15, openHint = false }) {
   // wrap — имя переносится в 2 строки вместо обрезки многоточием (мобила: узкая колонка, длинные имена)
   const nameStyle = wrap
     ? { display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', lineHeight: 1.2 }
@@ -170,7 +246,15 @@ function Identity({ m, size = 38, gap = 13, wrap = false, nameSize = 15 }) {
     <div style={{ display: 'flex', alignItems: 'center', gap, minWidth: 0 }}>
       <VendorLogo vendor={m.vendor} name={m.name} size={size} />
       <div style={{ minWidth: 0 }}>
-        <div style={{ fontFamily: 'var(--font-sans)', fontSize: nameSize, fontWeight: 600, color: 'var(--ink-100)', ...nameStyle }}>{m.name}</div>
+        {openHint ? (
+          // имя ведёт себя как ссылка: при наведении на строку подсвечивается, рядом стрелка
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, minWidth: 0 }}>
+            <div className="lb-name" style={{ fontFamily: 'var(--font-sans)', fontSize: nameSize, fontWeight: 600, minWidth: 0, ...nameStyle }}>{m.name}</div>
+            <span className="lb-arrow" aria-hidden="true">→</span>
+          </div>
+        ) : (
+          <div style={{ fontFamily: 'var(--font-sans)', fontSize: nameSize, fontWeight: 600, color: 'var(--ink-100)', ...nameStyle }}>{m.name}</div>
+        )}
         <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11.5, color: 'var(--ink-400)', marginTop: 1 }}>{m.family}</div>
       </div>
     </div>
@@ -191,18 +275,53 @@ function TableScroll({ minWidth = 640, children }) {
 // кастомный тултип в родной палитре (приподнятая поверхность, обычный текст, тонкая рамка),
 // следует за курсором — не дефолтный белый и без инверсии цветов.
 function Tooltip({ x, y, text }) {
+  // Длинную подсказку переносим по словам и не даём уехать за правый край окна: в одну
+  // строку она обрезалась ровно на середине фразы.
+  const wide = String(text).length > 46;
+  const w = wide ? 300 : 0;
+  const vw = typeof window === 'undefined' ? 1200 : window.innerWidth;
+  const left = wide ? Math.max(8, Math.min(x + 14, vw - w - 12)) : x + 14;
   return (
-    <span style={{ position: 'fixed', left: x + 14, top: y + 16, zIndex: 60, pointerEvents: 'none',
+    <span style={{ position: 'fixed', left, top: y + 16, zIndex: 60, pointerEvents: 'none',
       background: 'var(--surface-raised)', color: 'var(--ink-200)', border: '1px solid var(--line)',
-      borderRadius: 'var(--radius-sm)', padding: '5px 9px', fontFamily: 'var(--font-mono)', fontSize: 11.5,
-      whiteSpace: 'nowrap', boxShadow: '0 6px 18px rgba(0,0,0,0.22)' }}>{text}</span>
+      borderRadius: 'var(--radius-sm)', padding: '6px 10px', fontFamily: 'var(--font-mono)', fontSize: 11.5,
+      lineHeight: 1.45, maxWidth: wide ? w : undefined, whiteSpace: wide ? 'normal' : 'nowrap',
+      boxShadow: '0 6px 18px rgba(0,0,0,0.22)' }}>{text}</span>
   );
 }
-function ListRow({ grid, i, top, onClick, tip, gap = 18, pad = '14px 20px', children }) {
+// Кнопка поддержки. Адрес общий с подвалом, поэтому живёт в src/lib/links.js.
+function DonateButton({ compact }) {
+  return (
+    <Hint text="Поддержать развитие проекта">
+    <a href={DONATE_URL} target="_blank" rel="noopener noreferrer"
+      className={`donate-button${compact ? ' donate-button--compact' : ''}`}>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M12 20.5 4.2 12.9a4.7 4.7 0 0 1 0-6.7 4.7 4.7 0 0 1 6.7 0l1.1 1.1 1.1-1.1a4.7 4.7 0 0 1 6.7 0 4.7 4.7 0 0 1 0 6.7L12 20.5Z"
+          stroke="var(--brand)" strokeWidth="1.8" strokeLinejoin="round" />
+      </svg>
+      <span className="donate-label">Поддержать</span>
+    </a>
+    </Hint>
+  );
+}
+
+// тот же тултип, но на произвольном элементе: наведение на само число, а не на всю строку
+function Hint({ text, children, style }) {
+  const [pos, setPos] = React.useState(null);
+  return (
+    <span style={{ ...style, cursor: 'help' }}
+      onMouseMove={(e) => setPos({ x: e.clientX, y: e.clientY })}
+      onMouseLeave={() => setPos(null)}>
+      {children}
+      {pos && <Tooltip x={pos.x} y={pos.y} text={text} />}
+    </span>
+  );
+}
+function ListRow({ grid, i, top, onClick, tip, label, gap = 18, pad = '14px 20px', children }) {
   const [h, setH] = React.useState(false);
   const [pos, setPos] = React.useState(null);
   return (
-    <div role="button" tabIndex={0} onClick={onClick}
+    <div role="button" tabIndex={0} onClick={onClick} className="lb-row" aria-label={label}
       onMouseEnter={() => setH(true)}
       onMouseLeave={() => { setH(false); setPos(null); }}
       onMouseMove={tip ? (e) => setPos({ x: e.clientX, y: e.clientY }) : undefined}
@@ -230,6 +349,22 @@ function SortHead({ label, axis, sortKey, dir, onSort }) {
 // Мало ли покрытие у оси O: она считается только на дошедших до замера задачах, и среднее
 // по паре задач рядом со средним по восемнадцати выглядит сравнимым, не будучи им.
 // Порог — половина задач категории; ниже — значение приглушаем и подписываем покрытием.
+// Полнота рядом с общим баллом: Q усредняет ТОЛЬКО измеренные оси, поэтому одинаковое
+// число при 100% и при 50% — разные утверждения (конституция, quality_score.coverage_required).
+// Показываем, лишь когда что-то не измерено: у полных записей подпись была бы шумом.
+function QCell({ q, done, total }) {
+  const partial = done != null && total ? done < total : false;
+  const num = <span style={{ fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums', fontSize: 17, fontWeight: 700, color: 'var(--ink-100)' }}>{q.toFixed(2)}</span>;
+  if (!partial) return <span style={{ textAlign: 'right', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', lineHeight: 1.1 }}>{num}</span>;
+  return (
+    <Hint text={`Q посчитан по ${done} осям из ${total}: остальные проверки не состоялись и в среднее не вошли`}
+      style={{ textAlign: 'right', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', lineHeight: 1.1 }}>
+      {num}
+      <span style={{ fontFamily: 'var(--font-mono)', fontSize: 9.5, color: 'var(--ink-400)', whiteSpace: 'nowrap' }}>{done}/{total} осей</span>
+    </Hint>
+  );
+}
+
 export const oLowCover = (c) => c && c.oN != null && c.n && c.oN < c.n / 2;
 
 function ScoreCell({ v, axis, cover }) {
@@ -292,6 +427,9 @@ function OverallTable({ cat, models, navigate, rankSource }) {
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
                   <span style={{ fontFamily: 'var(--font-mono)', fontSize: 9.5, letterSpacing: '0.04em', color: 'var(--ink-400)' }}>Q</span>
                   <span style={{ fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums', fontSize: 15, fontWeight: 700, lineHeight: 1.1, color: 'var(--ink-100)' }}>{m[qKey].toFixed(2)}</span>
+                  {m[cat].axesDone != null && m[cat].axesTotal && m[cat].axesDone < m[cat].axesTotal && (
+                    <span style={{ fontFamily: 'var(--font-mono)', fontSize: 8.5, lineHeight: 1.2, color: 'var(--ink-400)', whiteSpace: 'nowrap' }}>{m[cat].axesDone}/{m[cat].axesTotal} осей</span>
+                  )}
                 </div>
                 <span style={{ color: 'var(--ink-400)', fontSize: 19, lineHeight: 1 }}>›</span>
               </div>
@@ -320,7 +458,7 @@ function OverallTable({ cat, models, navigate, rankSource }) {
             <span style={{ fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums', fontSize: 13, fontWeight: 700, color: r === 1 ? 'var(--brand)' : 'var(--ink-400)' }}>{r}</span>
             <Identity m={m} size={30} />
             {axes.map((a) => <ScoreCell key={a} v={m[cat][a]} axis={a} cover={a === 'O' ? { oN: m[cat].oN, n: m[cat].funnel?.n } : null} />)}
-            <span style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums', fontSize: 17, fontWeight: 700, color: 'var(--ink-100)' }}>{m[qKey].toFixed(2)}</span>
+            <QCell q={m[qKey]} done={m[cat].axesDone} total={m[cat].axesTotal} />
             <span style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: 11.5, color: 'var(--ink-400)' }}>{m[cat].margin != null ? `±${m[cat].margin.toFixed(1)}` : '—'}</span>
             <span style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: 11.5, color: 'var(--ink-400)' }}>{m.cost}</span>
           </div>
@@ -526,20 +664,36 @@ function MobPct({ label, solved }) {
 }
 // крупный балл Q — главная (сортирующая) цифра сводки; цвет по уровню, как у «решено»
 const qColorSum = (q) => (q == null ? 'var(--ink-400)' : q >= 8 ? 'var(--axis-o)' : q >= 6 ? 'var(--brand)' : q >= 4 ? 'var(--warn)' : 'var(--danger)');
-function QStat({ q }) {
-  return (
+function QStat({ q, done, total }) {
+  // Охват идёт рядом с Q везде, где Q публикуется (metrics/smop.yaml, coverage_required):
+  // балл усредняет ТОЛЬКО измеренные оси, поэтому без охвата два числа несопоставимы.
+  // В штуках, а не в долях: «71 из 125» сразу видно, «57%» надо ещё переводить в смысл.
+  const partial = done != null && total ? done < total : false;
+  const num = (
     <div style={{ display: 'flex', alignItems: 'baseline', gap: 4 }}>
       <span style={{ fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums', fontSize: 22, fontWeight: 700, letterSpacing: '-0.01em', lineHeight: 1, color: qColorSum(q) }}>{q != null ? q.toFixed(2) : '—'}</span>
       <span style={{ fontFamily: 'var(--font-mono)', fontSize: 10.5, color: 'var(--ink-400)' }}>/ 10</span>
     </div>
   );
+  if (!partial) return <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>{num}</div>;
+  return (
+    <Hint text={`Q посчитан по ${done} осям из ${total}: остальные проверки не состоялись и в среднее не вошли`}
+      style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
+      {num}
+      <span style={{ fontFamily: 'var(--font-mono)', fontSize: 9.5, color: 'var(--ink-400)', whiteSpace: 'nowrap' }}>{done}/{total} осей</span>
+    </Hint>
+  );
 }
 // компактный Q для мобильной строки: лейбл сверху, балл снизу
-function MobQ({ q }) {
+// На узком экране подписи не развернуть, поэтому охват идёт третьей строкой под баллом:
+// тултипа на касании нет, а Q без охвата публиковать нельзя (metrics/smop.yaml).
+function MobQ({ q, done, total }) {
+  const partial = done != null && total ? done < total : false;
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1, minWidth: 42 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1, minWidth: 46 }}>
       <span style={{ fontFamily: 'var(--font-mono)', fontSize: 9.5, letterSpacing: '0.04em', color: 'var(--ink-400)' }}>Q</span>
       <span style={{ fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums', fontSize: 16, fontWeight: 700, lineHeight: 1, color: qColorSum(q) }}>{q != null ? q.toFixed(2) : '—'}</span>
+      {partial && <span style={{ fontFamily: 'var(--font-mono)', fontSize: 8.5, lineHeight: 1.2, color: 'var(--ink-400)', whiteSpace: 'nowrap' }}>{done}/{total} осей</span>}
     </div>
   );
 }
@@ -563,7 +717,7 @@ function SummaryView({ models, navigate, ranks }) {
             <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
               <MobPct label="A" solved={m.A?.solved} />
               <MobPct label="B" solved={m.B?.solved} />
-              <MobQ q={m.qOverall} />
+              <MobQ q={m.qOverall} done={m.axesDone} total={m.axesTotal} />
               <span style={{ color: 'var(--ink-400)', fontSize: 19, lineHeight: 1 }}>›</span>
             </div>
           </ListRow>
@@ -581,12 +735,12 @@ function SummaryView({ models, navigate, ranks }) {
         <span style={colHead({ textAlign: 'right' })}>балл Q</span>
       </div>
       {rows.map((m, i) => (
-        <ListRow key={m.id} grid={grid} i={i} top={rankOf(m, i) === 1} tip="открыть код модели по задачам" onClick={() => navigate('model', m.id)}>
+        <ListRow key={m.id} grid={grid} i={i} top={rankOf(m, i) === 1} label={`Открыть карточку модели ${m.name}`} onClick={() => navigate('model', m.id)}>
           <RankBadge rank={rankOf(m, i)} />
-          <Identity m={m} />
+          <Identity m={m} openHint />
           <SolvedStat solved={m.A?.solved} />
           <SolvedStat solved={m.B?.solved} />
-          <div style={{ display: 'flex', justifyContent: 'flex-end' }}><QStat q={m.qOverall} /></div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}><QStat q={m.qOverall} done={m.axesDone} total={m.axesTotal} /></div>
         </ListRow>
       ))}
     </TableScroll>
@@ -688,9 +842,9 @@ function FunnelView({ cat, models, navigate, rankSource }) {
           const pct = Math.round((m[cat].solved || 0) * 100);
           const rk = rankMap[m.id] ?? i + 1;
           return (
-            <ListRow key={m.id} grid={grid} i={i} top={rk === 1} tip="открыть код модели по задачам" onClick={() => navigate('model', m.id)}>
+            <ListRow key={m.id} grid={grid} i={i} top={rk === 1} label={`Открыть карточку модели ${m.name}`} onClick={() => navigate('model', m.id)}>
               <RankBadge rank={rk} />
-              <Identity m={m} />
+              <Identity m={m} openHint />
               <span style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums', fontSize: 19, fontWeight: 700, letterSpacing: '-0.01em', color: pct === 0 ? 'var(--ink-400)' : 'var(--ink-100)' }}>{pct}%</span>
               <OutcomeBar f={f} />
               <div>{f.cause ? <Badge tone={pct === 0 ? 'unproven' : 'neutral'} dot={false} size="sm" style={{ maxWidth: '100%' }}><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.cause[0]} ×{f.cause[1]}</span></Badge> : <span style={{ color: 'var(--ink-400)', fontFamily: 'var(--font-mono)', fontSize: 12 }}>—</span>}</div>
@@ -818,19 +972,23 @@ export function LeaderboardScreen({ navigate = () => {}, models = [], meta = {} 
   return (
     <main style={{ maxWidth: 'var(--container)', margin: '0 auto', padding: '0 24px' }}>
       <section style={{ paddingTop: isMobile ? 22 : 40, paddingBottom: isMobile ? 14 : 24 }}>
+        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 24 }}>
+        <div style={{ minWidth: 0 }}>
         <h1 style={{ margin: 0, fontFamily: 'var(--font-mono)', fontSize: isMobile ? 18 : 22, fontWeight: 600, color: 'var(--ink-100)', letterSpacing: '-0.01em', lineHeight: 1.25 }}>
-          prism <span style={{ color: 'var(--ink-400)', fontWeight: 400 }}>— многомерная оценка генерации кода 1С</span>
+          <span className="brand-wordmark">prism</span> <span style={{ color: 'var(--ink-400)', fontWeight: 400 }}>— многомерная оценка генерации кода 1С</span>
         </h1>
-        <p style={{ margin: isMobile ? '9px 0 0' : '12px 0 0', fontSize: isMobile ? 13.5 : 14.5, color: 'var(--ink-300)', maxWidth: 680, lineHeight: isMobile ? 1.5 : 1.6, textAlign: isMobile ? 'justify' : 'left' }}>
-          Открытый бенчмарк качества генерации кода 1С. Код, который написала модель, мы <span style={{ color: 'var(--ink-100)' }}>по-настоящему исполняем</span> — компилятор, скрытые и нагрузочные тесты, живая база&nbsp;1С — и оцениваем по четырём осям&nbsp;<span style={{ whiteSpace: 'nowrap' }}><span style={{ color: 'var(--axis-s)', fontFamily: 'var(--font-mono)', fontWeight: 600 }}>S</span> <span style={{ color: 'var(--axis-m)', fontFamily: 'var(--font-mono)', fontWeight: 600 }}>M</span> <span style={{ color: 'var(--axis-o)', fontFamily: 'var(--font-mono)', fontWeight: 600 }}>O</span> <span style={{ color: 'var(--axis-p)', fontFamily: 'var(--font-mono)', fontWeight: 600 }}>P</span></span> (синтаксис · семантика · оптимальность · платформа), а не по принципу «прошло&nbsp;/ не&nbsp;прошло».
+        <p style={{ margin: isMobile ? '9px 0 0' : '12px 0 0', fontSize: isMobile ? 13.5 : 14.5, color: 'var(--ink-300)', maxWidth: 720, lineHeight: isMobile ? 1.5 : 1.6, textAlign: isMobile ? 'justify' : 'left', hyphens: isMobile ? 'auto' : 'manual' }}>
+          <span style={{ color: 'var(--ink-100)' }}>Открытый исполняемый бенчмарк кода 1С.</span> Решения моделей компилируются и исполняются в изолированной среде: алгоритмические задачи в&nbsp;OneScript, платформенные в&nbsp;1С:Предприятии на синтетической базе.
         </p>
-
-        <p style={{ margin: isMobile ? '10px 0 0' : '14px 0 0', fontSize: isMobile ? 13 : 14.5, color: 'var(--ink-300)', maxWidth: 680, lineHeight: isMobile ? 1.5 : 1.6, textAlign: isMobile ? 'justify' : 'left' }}>
-          <b style={{ color: 'var(--ink-100)' }}>Категория A — алгоритмические задачи.</b> Чистый код без базы (расчёты, строки, коллекции). Движок — OneScript и BSL LS.
+        <p style={{ margin: isMobile ? '7px 0 0' : '9px 0 0', fontSize: isMobile ? 13.5 : 14.5, color: 'var(--ink-300)', maxWidth: 720, lineHeight: isMobile ? 1.5 : 1.6, textAlign: isMobile ? 'justify' : 'left', hyphens: isMobile ? 'auto' : 'manual' }}>
+          Каждое решение проходит скрытые функциональные и нагрузочные тесты и получает <span style={{ color: 'var(--ink-100)' }}>оценку по четырём осям SMOP</span>: синтаксис, семантика, оптимальность, платформа. Баллы по осям сводятся в итоговый рейтинг моделей.
         </p>
-        <p style={{ margin: isMobile ? '5px 0 0' : '8px 0 0', fontSize: isMobile ? 13 : 14.5, color: 'var(--ink-300)', maxWidth: 680, lineHeight: isMobile ? 1.5 : 1.6, textAlign: isMobile ? 'justify' : 'left' }}>
-          <b style={{ color: 'var(--ink-100)' }}>Категория B — платформенные задачи.</b> Запросы, регистры и метаданные против синтетической базы. Движок — реальная 1С в Docker.
-        </p>
+        </div>
+        {/* Справа от текста пусто по всей высоте блока — место для кнопки. Выбор места
+            через CSS, а не через isMobile: хук до монтирования отдаёт false, поэтому первый
+            рендер приходит десктопным и вёрстка прыгает после гидратации. */}
+        <span className="hide-mobile"><DonateButton /></span>
+        </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: isMobile ? 14 : 20, alignItems: 'center' }}>
           <Shield label="версия" value={`v${meta.version || '—'}`} tone="brand" />
@@ -838,19 +996,27 @@ export function LeaderboardScreen({ navigate = () => {}, models = [], meta = {} 
           <Shield label="задач" value={String(totalTasks)} />
           <Shield label="тест-кейсов" value={String(meta.cases || '—')} />
           <Shield label="генераций" value={String(meta.gens || '—')} />
+          {/* сожжено на генерациях за всё время; пока захардкожено — см. выгрузку биллинга канала */}
+          <Shield label="токенов" value="9.8M" />
           <Shield label="моделей" value={String(meta.models || models.length)} />
-          <Shield label="обновлено" value={meta.lastRun || '—'} tone="ok" />
-          <Shield label="уровень" value="L1 · машина" tone="s" icon="cpu" />
         </div>
-        <WhatsNew entries={meta.changelog || []} />
+        <WhatsNew entries={meta.changelog || []} releases={meta.releases || []} />
         {!isMobile && <div style={{ marginTop: 16, maxWidth: 520 }}><QuickStart repo={meta.repo} /></div>}
         <p style={{ margin: isMobile ? '12px 0 0' : '14px 0 0', fontSize: isMobile ? 12.5 : 13.5, color: 'var(--ink-300)', maxWidth: 680, lineHeight: 1.55 }}>
           Участвуйте: добавьте свою модель в лидерборд или пришлите готовый прогон.{' '}
-          <a href={(meta.repo?.url || 'https://github.com/genlab-1c/prism')} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--brand)', textDecoration: 'none', fontWeight: 600 }}>Как поучаствовать</a>
+          <a href={`${meta.repo?.url || 'https://github.com/genlab-1c/prism'}/blob/main/CONTRIBUTING.md`} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--brand)', textDecoration: 'none', fontWeight: 600 }}>Как поучаствовать</a>
           <span style={{ color: 'var(--ink-400)' }}> · </span>
           <a href="https://huggingface.co/datasets/genlab-1c/prism-smop" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--brand)', textDecoration: 'none', fontWeight: 600 }}>Датасет на Hugging Face</a>
+          {/* На узком экране кнопки в шапке нет: она отбирала ширину у заголовка. Отдельной
+              пилюлей внизу она смотрелась случайной и упиралась в таб-бар, поэтому здесь
+              это третья ссылка той же строки, рядом с остальными способами помочь. */}
+          <span className="show-mobile-inline" style={{ color: 'var(--ink-400)' }}> · </span>
+          <a className="show-mobile-inline" href={DONATE_URL} target="_blank" rel="noopener noreferrer"
+            style={{ color: 'var(--brand)', textDecoration: 'none', fontWeight: 600 }}>Поддержать проект</a>
         </p>
       </section>
+
+      <EditionNotice models={models} />
 
       <div style={{ display: 'flex', gap: isMobile ? 4 : 28, borderBottom: '1px solid var(--line)', marginBottom: isMobile ? 18 : 24 }}>
         <Tab label="Сводка" short="Сводка" sub="кто лучше в целом" compact={isMobile} active={view === 'summary'} onClick={() => setView('summary')} />

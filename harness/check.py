@@ -18,13 +18,16 @@ run_checks() возвращает (секции, ok). ok=False, если ест�
 from __future__ import annotations
 
 import os
+import re
 import tempfile
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from harness.execute import bsl_ls
 from harness.execute.onec import runner as onec
 from harness.execute.runner import get_runner
+from harness.generate.adapters.registry import REASONING_EFFORTS
 from harness.generate.pricing import load_pricing
 from harness.loaders import (
     PRISM,
@@ -140,6 +143,31 @@ def _check_contracts() -> Section:
     else:
         items.append(("ok", f"генерация: дата релиза проставлена у всех {len(gen.models)} моделей"))
 
+    # генерация: уровень рассуждений — из закрытого набора. Опечатка иначе уехала бы в тело
+    # запроса и вернулась 400-й уже на платном прогоне.
+    bad_effort = sorted(
+        f"{k}={m.access.reasoning_effort!r}"
+        for k, m in gen.models.items()
+        if m.access.reasoning_effort and m.access.reasoning_effort not in REASONING_EFFORTS
+    )
+    if bad_effort:
+        items.append(
+            (
+                "fail",
+                f"генерация: недопустимый reasoning_effort — {bad_effort}; "
+                f"допустимо {list(REASONING_EFFORTS)}",
+            )
+        )
+
+    # генерация: id моделей уникальны. На паре (task_id, model_id) держится ВЕСЬ скоринг
+    # (orchestrate: имена файлов BSL LS, каталоги work/, группы auto_l1) — дубль склеил бы
+    # две записи каталога в одну строку лидерборда, молча.
+    dup_ids = sorted(i for i, n in Counter(m.id for m in gen.models.values()).items() if n > 1)
+    if dup_ids:
+        items.append(
+            ("fail", f"генерация: дубль id в каталоге — {dup_ids} (ключ скоринга не уникален)")
+        )
+
     # цены: у каждой модели каталога есть тариф, и нет тарифов-сирот
     # (гейт против рассинхрона pricing.yaml ↔ models.yaml — цена не влияет на баллы, но врёт в витрине)
     try:
@@ -234,7 +262,34 @@ def _check_task_b(t) -> list[Item]:
         items.append(("warn", f"{t.id}: нет {', '.join(missing)} — исполнение B не собрано"))
     else:
         items.append(("ok", f"{t.id}: комплект B (спека базы, фикстуры, проверки) на месте"))
+        items += _check_error_text_intact(t)
     return items
+
+
+# Обрезка текста исключения в tests.bsl. Служебный префикс 1С
+# «{ОбщийМодуль.КодКандидата.Модуль(NN)}: Ошибка при вызове метода контекста (…): »
+# занимает около 85 символов, поэтому Лев(ОписаниеОшибки(), 100) режет ровно там, где
+# начинается сам текст ошибки, и платформенный маркер теряется — балл P завышается.
+# Наблюдалось на B3 и B5: 15 сегментов корпуса, минимум у двух маркер срезан посередине
+# («Ошибка при вызове ме», «{Общи»). Харнесс лог и так хранит целиком (LOG_LIMIT).
+_TRUNCATED_ERROR_RE = re.compile(
+    r"\b(?:Лев|Left|Сред|Mid)\s*\(\s*ОписаниеОшибки\s*\(\s*\)", re.IGNORECASE
+)
+
+
+def _check_error_text_intact(t) -> list[Item]:
+    """tests.bsl не должен обрезать ОписаниеОшибки(): вместе с хвостом теряется маркер оси P."""
+    text = (t.dir / "tests.bsl").read_text(encoding="utf-8-sig")
+    hits = [m.group(0) for m in _TRUNCATED_ERROR_RE.finditer(text)]
+    if hits:
+        return [
+            (
+                "fail",
+                f"{t.id}: tests.bsl обрезает текст исключения ({hits[0]}…) — "
+                f"платформенный маркер теряется, балл P завышается",
+            )
+        ]
+    return []
 
 
 # ── 3. когерентность эталонов (эталон проходит свои тесты) ────────────────────

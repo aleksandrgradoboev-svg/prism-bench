@@ -28,7 +28,14 @@ from pydantic import BaseModel
 from harness.execute.runner import Runner, get_runner
 from harness.loaders import ProtocolL1, TaskTests
 
-FUNC_RE = re.compile(r"^\s*Функция\s+([\wа-яА-ЯёЁ]+)\s*\(", re.MULTILINE | re.IGNORECASE)
+# Точка входа: Функция ИЛИ Процедура. Процедуру задачи A решают неверно (тесты ждут
+# возвращаемое значение), но отказ «функция не найдена» прячет настоящую причину —
+# пусть исполнение скажет её само. Детектор категории B таким был с начала
+# (harness/execute/onec/runner.py), здесь приводим к тому же виду.
+FUNC_RE = re.compile(
+    r"^\s*(?:Функция|Процедура|Function|Procedure)\s+([\wа-яА-ЯёЁ]+)\s*\(",
+    re.MULTILINE | re.IGNORECASE,
+)
 
 
 class MeaningResult(BaseModel):
@@ -72,7 +79,7 @@ def fine_m(passed: int, total: int, executed: bool) -> float:
 
 
 def detect_entry_point(code: str, patterns: list[str]) -> str | None:
-    """Первая объявленная функция, имя которой матчится приоритетным паттерном."""
+    """Первая объявленная функция или процедура, чьё имя матчится приоритетным паттерном."""
     names = FUNC_RE.findall(code)
     if not names:
         return None
@@ -112,13 +119,20 @@ def score_m(
     harness_path = work_dir / f"{name}.test.os"
     harness_path.parent.mkdir(parents=True, exist_ok=True)
     harness_path.write_text(build_harness(candidate_code, entry, tests.tests), encoding="utf-8")
-    res = runner.run_os(harness_path)
-    if res.timed_out:
+    res = runner.run_os(harness_path, timeout=protocol.axes["M"].cpu_limit_s or 15)
+    if res.cpu_exhausted:  # кандидат исчерпал бюджет — это свойство КОДА, вина кандидата
         return MeaningResult(
             score=band(0, total, False, protocol),
             total=total,
             entry_point=entry,
-            errors=["таймаут исполнения"],
+            errors=["исчерпан бюджет процессорного времени — код слишком медленный"],
+        )
+    if res.timed_out:  # сработал сторож по НАСТЕННЫМ часам — это окружение, а не код
+        return MeaningResult(
+            score=None,
+            total=total,
+            entry_point=entry,
+            errors=["прогон не уложился в сторожевой лимит окружения — ось не измерена"],
         )
 
     if "PRISM_BEGIN" not in res.stdout:  # модуль не скомпилировался OneScript'ом

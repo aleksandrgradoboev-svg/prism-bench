@@ -34,7 +34,9 @@ from pathlib import Path
 import yaml
 from pydantic import BaseModel
 
+from harness.execute import measure_cache
 from harness.execute.onec.assemble import assemble_run_config
+from harness.execute.onec.fixtures_gen import NOW_MARKER
 from harness.execute.onec.runner import DOCKER_IMAGE, _empty_cfg_cache, detect_entry_point
 
 # logcfg: все события → /work/techlog. Включаем ТОЛЬКО перед сессией замера.
@@ -115,19 +117,19 @@ def scale_fixtures(fixtures: dict, n: int, grow: dict) -> dict:
             block = fx.setdefault("register_records", {}).setdefault(acc["register"], {})
             block["registrar"] = acc["registrar"]
             block.setdefault("records", []).append(
-                {k: _subst_unit(v, ref) for k, v in acc["record"].items()}
+                {"Период": NOW_MARKER, **{k: _subst_unit(v, ref) for k, v in acc["record"].items()}}
             )
         inf = grow.get("information")
         if inf:
             fx.setdefault("info_records", {}).setdefault(inf["register"], []).append(
-                {k: _subst_unit(v, ref) for k, v in inf["record"].items()}
+                {"Период": NOW_MARKER, **{k: _subst_unit(v, ref) for k, v in inf["record"].items()}}
             )
         acn = grow.get("accounting")
         if acn:
             block = fx.setdefault("accounting_records", {}).setdefault(acn["register"], {})
             block["registrar"] = acn["registrar"]
             block.setdefault("records", []).append(
-                {k: _subst_unit(v, ref) for k, v in acn["record"].items()}
+                {"Период": NOW_MARKER, **{k: _subst_unit(v, ref) for k, v in acn["record"].items()}}
             )
     return fx
 
@@ -212,7 +214,7 @@ def _parse_db_ops(work_dir: Path, size: int) -> DbOpsResult:
     res.ok = "PASSED=" in res.result
     logs = list((work_dir / "techlog").rglob("*.log"))
     if not logs:
-        res.note = "техжурнал пуст"
+        res.note = TECHLOG_EMPTY
         return res
     reg_re = re.compile(r"FROM\s+(_AccumRg\w*|_InfoRg\w*|_AccRg\w*|_AccntRg\w*)")
     for lf in logs:
@@ -237,6 +239,50 @@ def _parse_db_ops(work_dir: Path, size: int) -> DbOpsResult:
     return res
 
 
+# Версия СМЫСЛА замера: поднимать руками, когда меняется то, что кладётся в базу
+# (scale_fixtures, _synth_perf_task, LOGCFG) или как читается техжурнал (_parse_db_ops).
+# Правки комментариев и соседних функций версию НЕ трогают.
+#
+# Почему руками, а не хешем исходника модуля. Первая версия ключа включала
+# `Path(__file__).read_text()`, и кэш обнулялся от любой правки в файле, включая
+# запятую в комментарии: 948 сохранённых замеров пропадали ни за что. Хеш чужого
+# файла (assemble.py) оставлен — он собирает базу целиком, и его правка действительно
+# меняет замер.
+# Единственный исход, который НЕ кэшируется: техжурнала нет вовсе — это отказ окружения.
+TECHLOG_EMPTY = "техжурнал пуст"
+
+# ВЕРСИЮ ПОДНИМАТЬ, ТОЛЬКО ЕСЛИ СТАРЫЕ ЗАПИСИ СТАЛИ НЕВЕРНЫ. Расширение условия «что
+# кладём в кэш» к ним не относится: формат тот же, а всё, что уже лежит, — успешные замеры,
+# и они остаются правильными. Подняв версию на такой правке, я выбросил 948 посчитанных
+# замеров и продлил пересчёт на часы. Ошибка стоила дороже самой правки.
+PERF_CACHE_VERSION = "1"
+
+
+def _perf_key(candidate_code: str, task_dir: Path, perf: dict, n: int, entry: str) -> str | None:
+    """Ключ нагрузочного замера: код + файлы задачи + профиль + размер базы + версия сборки.
+
+    Разбор кэшируется вместе с результатом, поэтому в ключ входит и версия смысла замера:
+    техжурнал на больших размерах весит десятки мегабайт, хранить его целиком дороже,
+    чем пересчитать при смене парсера.
+    """
+    try:
+        parts = [
+            PERF_CACHE_VERSION,
+            candidate_code,
+            entry,
+            DOCKER_IMAGE,
+            str(n),
+            repr(sorted(perf.items())),
+        ]
+        for name in ("config_spec.yaml", "fixtures.yaml", "tests.bsl"):
+            path = task_dir / name
+            parts.append(path.read_text(encoding="utf-8") if path.exists() else "")
+        parts.append((Path(__file__).parent / "assemble.py").read_text(encoding="utf-8"))
+        return measure_cache.key("onec_perf", *parts)
+    except OSError:
+        return None
+
+
 def measure_db_ops(
     candidate_code: str,
     task_dir: Path,
@@ -249,6 +295,15 @@ def measure_db_ops(
     entry = detect_entry_point(candidate_code, entry_patterns)
     if entry is None:
         return DbOpsResult(size=n, note="в коде кандидата нет функции")
+
+    # Замер детерминирован по входу, а стоит он дороже всех прочих: поднимается база
+    # растущего размера и пишется техжурнал. Без кэша каждый пересчёт правил (оси S, P, Q)
+    # заново гонял 1С по всем 676 записям задач с perf.yaml — часы вместо минут.
+    ckey = _perf_key(candidate_code, task_dir, perf, n, entry) if measure_cache.enabled() else None
+    cached = measure_cache.get(ckey) if ckey else None
+    if cached is not None:
+        return DbOpsResult(**cached)
+
     work_dir.mkdir(parents=True, exist_ok=True)
     empty = work_dir / "empty-cfg"
     cache = _empty_cfg_cache()
@@ -261,4 +316,13 @@ def measure_db_ops(
     )
     (work_dir / "logcfg.xml").write_text(LOGCFG, encoding="utf-8")
     _run_container(work_dir)
-    return _parse_db_ops(work_dir, n)
+    res = _parse_db_ops(work_dir, n)
+    # Кэшируем всё, что дало ПРОЧИТАННЫЙ техжурнал, включая сорванный замер: если падает
+    # сам код кандидата, это свойство кода и повторяется один в один. Раньше условие было
+    # `res.ok` («в result.txt есть PASSED=»), и 358 записей корпуса поднимали 1С заново при
+    # каждом пересчёте — около часа впустую на прогон.
+    # Не кэшируем только пустой техжурнал: вот это действительно окружение (контейнер не
+    # дожил, права на лог root:640), и закреплять случайный сбой навсегда нельзя.
+    if ckey and res.note != TECHLOG_EMPTY:
+        measure_cache.put(ckey, res.model_dump())
+    return res

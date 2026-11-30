@@ -20,12 +20,31 @@ class RunResult(BaseModel):
     tokens_input: int = 0
     tokens_output: int = 0
     tokens_total: int = 0
+    # Детализация от провайдера (не все отдают → значения по умолчанию, старые рулоны валидны).
+    # tokens_reasoning входит в tokens_output, tokens_cached — в tokens_input.
+    tokens_reasoning: int = 0
+    tokens_cached: int = 0
+    tokens_cache_write: int = 0
+    reasoning: str = ""  # текст рассуждений, если провайдер его отдаёт
+    finish_reason: str = ""  # length → ответ обрезан потолком max_tokens, а не завершён
+    system_fingerprint: str = ""
+    cost_reported: float | None = (
+        None  # стоимость по данным канала; валюта канальная, в баллы не идёт
+    )
     elapsed_time: float = 0.0
     cost_input: float = 0.0
     cost_output: float = 0.0
     cost_total: float = 0.0
     success: bool = True
     error: str | None = None
+    # Условия прогона (провенанс): чем запрос был ограничен и как настроен канал.
+    # Нужны для сопоставимости: дефолт max_tokens в params.yaml рос 4096 → 16384 → 32768 →
+    # 65536, и под низким потолком reasoning-модели отдавали пустой ответ. Без этих полей
+    # условие восстанавливается только по датам файлов чекпойнтов.
+    max_tokens: int = 0  # 0 — условие неизвестно (запись старше поля)
+    reasoning_effort: str = ""  # ручка КАНАЛА, не факт о модели
+    generated_at: str = ""  # ISO-время ответа модели
+    provenance: str = ""  # "" измерено при генерации | "восстановлено" дозаполнено постфактум
 
 
 class DeterminismResult(BaseModel):

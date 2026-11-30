@@ -341,7 +341,10 @@ class GenerationRunner:
         seeds = self._seeds_for(key, entry)
         mp = self.params.get("model_params", {}).get(key, {})
         temperature = mp.get("temperature", 0.0)
-        max_tokens = self.params.get("max_tokens", 4096)
+        # потолок выхода: на модель (model_params.max_tokens) поверх общего. Нужен дорогим
+        # моделям — провайдер резервирует предоплату ПО ПОТОЛКУ, а не по факту (см. AITUNNEL):
+        # 65536 у модели за $50/1M — это 655 ₽ заморозки на КАЖДЫЙ запрос.
+        max_tokens = mp.get("max_tokens") or self.params.get("max_tokens", 4096)
 
         hashes: list[str] = []
         for i, seed in enumerate(seeds):
@@ -366,11 +369,21 @@ class GenerationRunner:
                 tokens_input=out.tokens_input,
                 tokens_output=out.tokens_output,
                 tokens_total=out.tokens_total,
+                tokens_reasoning=out.tokens_reasoning,
+                tokens_cached=out.tokens_cached,
+                tokens_cache_write=out.tokens_cache_write,
+                reasoning=out.reasoning,
+                finish_reason=out.finish_reason,
+                system_fingerprint=out.system_fingerprint,
+                cost_reported=out.cost_reported,
                 elapsed_time=out.elapsed,
                 cost_input=ci,
                 cost_output=co,
                 cost_total=ct,
                 error=out.error,
+                max_tokens=max_tokens,
+                reasoning_effort=entry.access.reasoning_effort or "",
+                generated_at=datetime.now().isoformat(timespec="seconds"),
             )
             if out.success and out.content:
                 run.response_hash = compute_hash(out.content)

@@ -11,6 +11,7 @@
    ============================================================ */
 import fs from 'node:fs';
 import path from 'node:path';
+import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import yaml from 'js-yaml';
 import { createHighlighter } from 'shiki';
@@ -128,14 +129,32 @@ function loadExperiment(cat) {
       taskId: t.task_id,
       taskName: t.task_name,
       code,
-      meta: {
-        tokens: t.total_tokens || 0,
-        tokensOut: t.runs?.[0]?.tokens_output || 0, // нужно для честной (по выходу) стоимости прогона
-        cost: t.total_cost || 0,
-        time: t.avg_time || 0,
-        contextLoaded: !!t.context_loaded,
-        contextObjects: (t.context_objects || []).map(String),
-      },
+      meta: (() => {
+        // Условия генерации хранятся в самой записи прогона (провенанс, добавленный в
+        // волне 0 аудита). Без них по числам нельзя судить: ответ под потолком 4096 и ответ
+        // под 65536 получены в разных условиях, а кэш и рассуждение объясняют цену и время.
+        const r = t.runs?.[0] || {};
+        return {
+          tokens: t.total_tokens || 0,
+          tokensOut: r.tokens_output || 0, // нужно для честной (по выходу) стоимости прогона
+          tokensIn: r.tokens_input || 0,
+          tokensCached: r.tokens_cached || 0,
+          tokensCacheWrite: r.tokens_cache_write || 0,
+          tokensReasoning: r.tokens_reasoning || 0,
+          reasoningEffort: r.reasoning_effort || '',
+          maxTokens: r.max_tokens ?? null,
+          temperature: r.temperature ?? null,
+          seed: r.seed ?? null,
+          finishReason: r.finish_reason || '',
+          generatedAt: r.generated_at || '',
+          provenance: r.provenance || '',
+          responseHash: (r.response_hash || '').slice(0, 12),
+          cost: t.total_cost || 0,
+          time: t.avg_time || 0,
+          contextLoaded: !!t.context_loaded,
+          contextObjects: (t.context_objects || []).map(String),
+        };
+      })(),
     });
   }
   return byModel;
@@ -257,8 +276,28 @@ if (fs.existsSync(sdPath)) {
         m[cat].margin = s[cat].margin == null ? null : r1(s[cat].margin);
         m[cat].solved = s[cat].solved;
         m[cat].oN = s[cat].oN ?? null; // на скольких задачах измерена ось O (покрытие)
+        // Полнота: доля измеренных осей из применимых. Q усредняет только измеренное,
+        // поэтому одинаковый балл при 100% и при 50% — разные утверждения (конституция,
+        // quality_score.coverage_required).
+        m[cat].coverage = s[cat].coverage ?? null;
         m[cat].funnel = s[cat].funnel;
         m[cat].profile = s[cat].profile;
+      }
+      // Охват в штуках, а не в процентах. Доля читается плохо: 99% и 97% на глаз одинаковы,
+      // а разница между «почти всё измерено» и «половины нет» как раз и есть смысл величины.
+      // Применимых осей на запись: в категории A три (S, M, O), в B четыре (плюс P).
+      {
+        const parts = ['A', 'B']
+          .map((c) => ({ cov: m[c]?.coverage, n: m[c]?.funnel?.n, ax: c === 'A' ? 3 : 4 }))
+          .filter((x) => x.cov != null && x.n);
+        for (const x of parts) {
+          m[x.ax === 3 ? 'A' : 'B'].axesTotal = x.n * x.ax;
+          m[x.ax === 3 ? 'A' : 'B'].axesDone = Math.round(x.cov * x.n * x.ax);
+        }
+        const total = parts.reduce((s2, x) => s2 + x.n * x.ax, 0);
+        const done = parts.reduce((s2, x) => s2 + Math.round(x.cov * x.n * x.ax), 0);
+        m.axesTotal = total || null;
+        m.axesDone = total ? done : null;
       }
     }
   }
@@ -321,12 +360,94 @@ function errLines(cat, detail) {
   return [...set].filter((n) => n > 0).sort((a, b) => a - b);
 }
 
+/* Ошибки выполнения запроса. У Запрос.Выполнить() аргументов нет: сообщение
+   «Ошибка при вызове метода контекста (Выполнить): <причина>» значит, что платформа не смогла
+   выполнить ТЕКСТ запроса, а причина стоит после двоеточия. Витрина раньше писала «неверные
+   аргументы» и отбрасывала её, хотя в категории B это самый массовый провал. */
+const VT_RESOURCE_SUFFIX = {
+  Остатки: (f) => `«${f}Остаток»`,
+  Обороты: (f) => `«${f}Оборот»`,
+  ОстаткиИОбороты: (f) => `«${f}НачальныйОстаток», «${f}Оборот» или «${f}КонечныйОстаток»`,
+};
+// однозначные опечатки ключевых слов запроса, которые встречаются у моделей
+const QUERY_KEYWORD_FIX = { УБЫВАНИЕ: 'УБЫВ', ВОЗРАСТАНИЕ: 'ВОЗР', ГРУППИРОВАТЬ: 'СГРУППИРОВАТЬ' };
+const lowerFirst = (t) => t.charAt(0).toLowerCase() + t.slice(1);
+
+// Регистры накопления задачи и их ресурсы — из tasks/category_b/<id>_*/config_spec.yaml.
+// Подсказка про суффикс даётся только если поле и правда ресурс: иначе модель выдумала поле,
+// и совет «допиши Остаток» был бы враньём. У бухгалтерских регистров ресурсы в схеме не
+// перечислены — для них подсказки нет.
+const schemaCache = new Map();
+function registerResources(taskId) {
+  if (!taskId) return new Map();
+  if (schemaCache.has(taskId)) return schemaCache.get(taskId);
+  const regs = new Map();
+  const base = path.join(REPO, 'tasks', 'category_b');
+  const dir = fs.existsSync(base) && fs.readdirSync(base).find((d) => d.startsWith(`${taskId}_`));
+  const cfg = dir && path.join(base, dir, 'config_spec.yaml');
+  if (cfg && fs.existsSync(cfg)) {
+    for (const [name, body] of Object.entries(readYAML(cfg)?.accumulation_registers || {}))
+      regs.set(name, new Set(Object.keys(body?.resources || {})));
+  }
+  schemaCache.set(taskId, regs);
+  return regs;
+}
+
+function queryErrorFrom(msg, taskId) {
+  const m = String(msg).match(/вызове метода контекста\s*\((Выполнить|ВыполнитьПакет)\)\s*:?\s*([\s\S]*)$/i);
+  if (!m) return null;
+  const tail = m[2].replace(/\{\(\d+,\s*\d+\)\}:\s*/g, '');
+  const reason = tail.split('<<?>>')[0].split('\n')[0].trim(); // текст после «<<?>>» — кусок запроса, не причина
+  let r;
+  if (!reason) return 'запрос не выполнился: ошибка в тексте запроса';
+  if ((r = reason.match(/^Поле не найдено\s*"([^"]+)"/i))) {
+    const dot = r[1].lastIndexOf('.');
+    const table = dot > 0 ? r[1].slice(0, dot) : '';
+    const field = r[1].slice(dot + 1);
+    const vt = table.match(/(ОстаткиИОбороты|Остатки|Обороты)$/);
+    if (vt && !/(Остаток|Оборот|Приход|Расход)$/.test(field)) {
+      const regs = registerResources(taskId);
+      // «ТоварыНаСкладахОстатки» → регистр «ТоварыНаСкладах»; у псевдонима вроде «Остатки» регистра нет
+      const reg = table.slice(0, vt.index).split('.').pop();
+      const suffixHint = `в запросе нет поля «${r[1]}»: у виртуальной таблицы .${vt[1]} ресурсы пишутся с суффиксом, ${VT_RESOURCE_SUFFIX[vt[1]](field)}`;
+      if (regs.has(reg)) {
+        if (regs.get(reg).has(field)) return suffixHint;
+        return `в регистре «${reg}» нет поля «${field}»: имя выдуманное`;
+      }
+      // регистр скрыт за псевдонимом — подсказка верна, только если поле ресурс какого-то регистра задачи
+      if ([...regs.values()].some((res) => res.has(field))) return suffixHint;
+    }
+    return `в запросе нет поля «${r[1]}»: имя поля неверное или выдуманное`;
+  }
+  if ((r = reason.match(/^Таблица не найдена\s*"([^"]+)"/i)))
+    return `в запросе таблица «${r[1]}», которой нет в конфигурации`;
+  if ((r = reason.match(/^Неоднозначное поле\s*"([^"]+)"/i)))
+    return `поле «${r[1]}» есть в нескольких таблицах запроса: не указано, из какой его брать`;
+  if ((r = reason.match(/^Неверные параметры\s*"([^"]+)"/i))) {
+    if (/^(И|ИЛИ)$/i.test(r[1]))
+      return 'неверные параметры виртуальной таблицы: они перечисляются через запятую, а не через «И»';
+    if (r[1].includes('.')) return `неверные параметры виртуальной таблицы «${r[1]}»`;
+    return `параметр «&${r[1]}» использован в запросе недопустимо`;
+  }
+  if (/^Содержимое объекта данных может быть/i.test(reason))
+    return 'таблица значений из параметра выбрана напрямую: её можно только поместить во временную таблицу';
+  if ((r = reason.match(/^Синтаксическая ошибка(?:\s*"([^"]*)")?/i))) {
+    const word = (r[1] || '').replace(/^\|/, '').trim();
+    const fix = QUERY_KEYWORD_FIX[word.toUpperCase()];
+    if (fix) return `синтаксическая ошибка в запросе: «${word}» вместо «${fix}»`;
+    return `синтаксическая ошибка в тексте запроса${word ? ` у «${word}»` : ''}`;
+  }
+  return `запрос не выполнился: ${lowerFirst(reason)}`;
+}
+
 /* Человеческий перевод рантайм-ошибок 1С — чтобы было ясно, это код модели или тест.
    «Метод объекта не обнаружен (X)»: тест зовёт КодКандидата.X (X — обнаруженная точка входа),
    а 1С её не видит как метод модуля → функция НЕ экспортирована (забыт «Экспорт») или названа иначе.
    Это всегда ошибка кода модели, не теста. */
-function humanizeBError(msg, mod) {
+function humanizeBError(msg, mod, taskId) {
   const s = String(msg).trim();
+  const query = queryErrorFrom(s, taskId); // раньше остальных: «Неверные параметры» ниже иначе перехватит хвост
+  if (query) return query;
   let m;
   if ((m = s.match(/Метод объекта не обнаружен\s*\(([^)]+)\)/i))) {
     // Тесты.Модуль → тест не смог позвать точку входа (не экспортирована); КодКандидата.Модуль →
@@ -356,7 +477,7 @@ function humanizeBError(msg, mod) {
 /* Разобрать M.log категории B по тестам: «тест1 ИСКЛЮЧЕНИЕ: {…Тесты.Модуль(68)}: сообщение; тест2 …».
    Схлопываем одинаковые сообщения (три теста упали одинаково → одна строка), переводим на человеческий,
    отмечаем, упало ли ВНУТРИ кода модели (КодКандидата → есть строка кода) или на вызове из теста. */
-function parseBLog(log) {
+function parseBLog(log, taskId) {
   if (!log) return { items: [], cause: null };
   const parts = String(log).split(/;+/).map((x) => x.trim()).filter(Boolean);
   const groups = new Map();
@@ -365,7 +486,7 @@ function parseBLog(log) {
     const m = p.match(/тест\s*(\d+)[^{]*\{[^}]*\.(КодКандидата|Тесты)\.Модул[ья]?\((\d+)\)\}\s*:?\s*(.+)$/i);
     let test = null, mod = null, line = null, raw = p;
     if (m) { test = +m[1]; mod = m[2]; line = +m[3]; raw = m[4].trim(); }
-    const human = humanizeBError(raw, mod);
+    const human = humanizeBError(raw, mod, taskId);
     if (/не вызывается извне/.test(human)) cause = 'entry';
     if (!groups.has(human)) groups.set(human, { human, tests: new Set(), inCand: mod === 'КодКандидата', line });
     if (test != null) groups.get(human).tests.add(test);
@@ -419,7 +540,7 @@ function parseALog(errors) {
 
 /* Диагностика задачи: что и где упало (исход + трейсбеки из auto_l1 detail).
    Исход — упрощённо для показа (агрегатная воронка считается харнессом). */
-function diagnose(cat, detail) {
+function diagnose(cat, detail, taskId) {
   const s = detail.S || {};
   const m = detail.M || {};
   const errors = [];
@@ -439,12 +560,12 @@ function diagnose(cat, detail) {
       errors.push('точка входа не найдена — модель не создала ожидаемую функцию или не экспортировала её');
     }
     else if ((m.total || 0) === 0 || (m.passed || 0) < (m.total || 0)) {
-      const parsed = parseBLog(m.log);
+      const parsed = parseBLog(m.log, taskId);
       cause = parsed.cause;
       parsed.items.forEach((e) => errors.push(e));
       // платформенные маркеры / компиляцию добавляем ТОЛЬКО если разбор лога пуст — иначе дублируют
       if (!parsed.items.length) {
-        (m.platform_errors || []).forEach((e) => errors.push(humanizeBError(e)));
+        (m.platform_errors || []).forEach((e) => errors.push(humanizeBError(e, undefined, taskId)));
         if (!(m.platform_errors || []).length) push(m.compile_errors);
       }
       outcome = (parsed.items.length || m.platform_errors?.length || m.platform_error_tests?.length) ? 'runtime' : 'wrong';
@@ -494,15 +615,32 @@ function breakdown(cat, taskId, scores, detail) {
   // M — верный ли ответ (исполнение скрытых тестов)
   const st = M.status, pd = M.passed, tt = M.total;
   if (cat === 'B' && st === 'candidate_error')
-    add('M', scores.M, 'Код не исполнился', 'модуль не скомпилировался — тесты не запускались', 'minus');
+    // Почему здесь ноль, а у соседних осей «не измерено». Ось M и есть то место, где
+    // фиксируется «код не работает»: тесты не прошли, и причина в самом коде. Оси O и P
+    // мерили бы другое (цену и обращения к метаданным), и про них свидетельства нет.
+    add('M', scores.M, 'Код не исполнился',
+      'модуль не скомпилировался, ни один тест не прошёл · ноль здесь про неработающий код, а не про пропущенную проверку', 'minus');
   else if (tt > 0 && pd === tt)
     add('M', scores.M, 'Все скрытые тесты пройдены', `${pd}/${tt} проверок дали верный ответ`, 'full');
   else if (tt > 0 && pd > 0)
     add('M', scores.M, 'Часть тестов не пройдена', `${pd}/${tt} верны · балл = доля × 10`, 'warn');
   else {
+    // Ноль пройденных тестов бывает по трём разным причинам, и смешивать их нельзя:
+    // тесты отработали и вернули не то; код упал на обращении к базе; код упал сам по себе
+    // (например, текст запроса не разобрался). Заголовок «Ответы неверны» годится только
+    // для первого случая, иначе он спорит с исходом записи наверху карточки.
     const plat = (M.platform_error_tests || 0) > 0;
-    add('M', scores.M, plat ? 'Падает при обращении к базе' : 'Ответы неверны',
-      tt > 0 ? `0/${tt} тестов пройдено` : 'тесты не пройдены', 'minus');
+    const thrown = !plat && (cat === 'B'
+      ? parseBLog(M.log, taskId).items.length > 0 || (M.platform_errors || []).length > 0
+      : parseALog(M.errors).items.length > 0);
+    const head = plat ? 'Падает при обращении к базе'
+      : thrown ? 'Код падает при выполнении' : 'Ответы неверны';
+    const metric = tt > 0
+      ? (thrown || plat
+        ? `0/${tt} тестов пройдено — до сравнения результата дело не дошло`
+        : `0/${tt} тестов пройдено — код отработал, но вернул не то`)
+      : 'тесты не пройдены';
+    add('M', scores.M, head, metric, 'minus');
   }
 
   // O — оптимальность. Приоритет источника: замер ИСПОЛНЕНИЕМ (есть detail.O.growth —
@@ -538,14 +676,27 @@ function breakdown(cat, taskId, scores, detail) {
 
   // P — платформа (только B)
   if (cat === 'B') {
-    if (st === 'candidate_error')
-      add('P', scores.P, 'Обращения к метаданным не подтверждены', 'код не запустился — проверить нечего', 'minus');
+    // Сначала «не измерено»: у такой записи балла нет вовсе, и ярлык потери («−10») ей не
+    // положен — терять нечего там, где проверки не было. Причину берём из detail.P.unmeasured,
+    // её ставит скорер (metrics/smop_l1_auto.yaml, P.pre_check и P.signal.db_access).
+    if (scores.P == null) {
+      const why = {
+        candidate_error: 'код не запустился — проверять нечего',
+        no_entry: 'нужной функции в ответе нет — проверять нечего',
+        query_never_parsed: 'текст запроса не разобрался — до имён метаданных дело не дошло',
+        no_db_access: 'код ни разу не обратился к данным — по техжурналу обращений нет',
+        query_never_parsed_all: 'ни один тест не дошёл до метаданных',
+      }[P.unmeasured] || 'проверка обращений к метаданным не состоялась';
+      add('P', null, 'Обращения к метаданным не проверялись', why, 'na');
+    }
     else if ((scores.P ?? 0) >= 10)
       add('P', scores.P, 'Все обращения к метаданным отработали', '0 платформенных ошибок', 'full');
     else {
       const pe = M.platform_error_tests || 0, mk = (M.platform_errors || [])[0];
-      add('P', scores.P, 'Падает на обращении к платформе',
-        `${pe} ${plural(pe, 'тест', 'теста', 'тестов')} с ошибкой поля/объекта${mk ? ` · «${mk}»` : ''}`, 'minus');
+      const query = String(M.log || '').split(/;+/).map((p) => queryErrorFrom(p, taskId)).find(Boolean);
+      add('P', scores.P, 'Падает на обращении к платформе', query
+        ? `${pe} ${plural(pe, 'тест', 'теста', 'тестов')} ${plural(pe, 'падает', 'падают', 'падают')} на запросе · ${query}`
+        : `${pe} ${plural(pe, 'тест', 'теста', 'тестов')} с ошибкой поля/объекта${mk ? ` · «${mk}»` : ''}`, 'minus');
     }
   }
   return out;
@@ -585,7 +736,7 @@ function genTasks(name) {
         taskName: t.taskName,
         category: cat,
         scores: { S: pick(sc.S), M: pick(sc.M), O: pick(sc.O), P: pick(sc.P), Q: r2(sc.Q) },
-        diag: diagnose(cat, s.detail || {}),
+        diag: diagnose(cat, s.detail || {}, t.taskId),
         breakdown: breakdown(cat, t.taskId, sc, s.detail || {}),
         errorLines: errLines(cat, s.detail || {}),
         perf: perfData(cat, s.detail || {}),
@@ -600,12 +751,27 @@ function genTasks(name) {
 
 let genCount = 0;
 const writtenGen = new Set();
+// Второй срез тех же генераций — по ЗАДАЧАМ (для карты банка задач). Собираем в том же
+// проходе: genTasks() дорогая (внутри Shiki), второй раз её звать нельзя.
+const byTask = new Map(); // taskId → [клетка по модели, в порядке models]
 for (const m of models) {
   const tasks = genTasks(m.name);
   if (!tasks.length) continue;
   fs.writeFileSync(path.join(GEN_DIR, `${m.id}.json`), JSON.stringify({ id: m.id, name: m.name, tasks }));
   writtenGen.add(`${m.id}.json`);
   genCount += tasks.length;
+  for (const t of tasks) {
+    if (!byTask.has(t.taskId)) byTask.set(t.taskId, []);
+    byTask.get(t.taskId).push({
+      m: m.id,
+      Q: t.scores.Q, S: t.scores.S, M: t.scores.M, O: t.scores.O, P: t.scores.P,
+      o: t.diag.outcome,
+      p: t.diag.tests?.passed ?? null,
+      t: t.diag.tests?.total ?? null,
+      why: t.diag.errors[0] || null,      // короткая человеческая причина падения
+      tok: t.meta.tokens, cost: t.meta.cost, sec: r1(t.meta.time),
+    });
+  }
 }
 // подчистить файлы моделей, которых больше нет в прогоне
 for (const f of fs.readdirSync(GEN_DIR)) if (f.endsWith('.json') && !writtenGen.has(f)) fs.rmSync(path.join(GEN_DIR, f));
@@ -676,6 +842,49 @@ const tasksMeta = {
 };
 fs.writeFileSync(path.join(WEB, 'public', 'data', 'tasks_meta.json'), JSON.stringify(tasksMeta));
 
+/* ---- 5d. Карта банка задач: агрегаты по задаче + матрица «задача × модель» ----
+   Строки — задачи, столбцы — модели В ПОРЯДКЕ РАНГА (сильнейшая слева): так на карте
+   видна «лестница». Клетки — те же генерации, что в gen/<model>.json, только повёрнутые. */
+const ranked = [...models].sort((a, b) => (b.qOverall ?? -1) - (a.qOverall ?? -1));
+const matrix = {
+  tagLabels, // человеческие подписи тегов задач (те же, что в лидерборде)
+  models: ranked.map((m) => ({ id: m.id, name: m.name, family: m.family, vendor: m.vendor, q: m.qOverall, qA: m.qA, qB: m.qB })),
+  tasks: tasksMeta.order.map((t) => {
+    const info = taskInfo.info[t.id] || {};
+    const byModel = Object.fromEntries((byTask.get(t.id) || []).map((r) => [r.m, r]));
+    const cells = ranked.map((m) => {
+      const r = byModel[m.id];
+      if (!r) return null;
+      const { m: _id, ...cell } = r;
+      return cell;
+    });
+    const got = cells.filter(Boolean);
+    const avg = (k) => {
+      const v = got.map((c) => c[k]).filter((x) => x != null);
+      return v.length ? r1(v.reduce((a, b) => a + b, 0) / v.length) : null;
+    };
+    const outcomes = {};
+    const causes = {};
+    for (const c of got) {
+      outcomes[c.o] = (outcomes[c.o] || 0) + 1;
+      if (c.o !== 'solved' && c.why) causes[c.why] = (causes[c.why] || 0) + 1;
+    }
+    return {
+      id: t.id, name: t.name, cat: t.category, difficulty: t.difficulty,
+      tags: info.tags || {},
+      nTests: Array.isArray(info.tests) ? info.tests.length : null,
+      hasCfg: !!info.config,
+      n: got.length,
+      solved: outcomes.solved || 0,
+      avg: { S: avg('S'), M: avg('M'), O: avg('O'), P: avg('P'), Q: avg('Q') },
+      outcomes,
+      causes: Object.entries(causes).sort((a, b) => b[1] - a[1]).slice(0, 3),
+      cells,
+    };
+  }),
+};
+fs.writeFileSync(path.join(WEB, 'public', 'data', 'task_matrix.json'), JSON.stringify(matrix));
+
 // тест-кейсы и генерации — берём из бейджей README (их считает `prism docs`), чтобы 1:1 с публикацией
 const readme = fs.readFileSync(path.join(REPO, 'README.md'), 'utf8');
 const badgeNum = (re) => { const m = readme.match(re); return m ? Number(m[1]) : null; };
@@ -686,11 +895,14 @@ const cases = badgeNum(/badge\/тест--кейсов-(\d+)/) ?? taskInfo.cases;
 /* ---- 5d. Журнал изменений витрины (курируемый, человеческий) ----
    Единственный источник — docs/changelog.md. Питает и ленту «что нового» на лидерборде
    (верхняя запись), и страницу /changelog. Формат записи:
-     ## ГГГГ-ММ-ДД · заголовок
+     ## ГГГГ-ММ-ДД · заголовок          (можно «## ГГГГ-ММ-ДД · v1.10.0 · заголовок»)
      <необязательное пояснение в пару строк>
      - пункт
+       продолжение пункта — с отступом
      - пункт
+     <необязательные абзацы после списка>
    Дату держим ISO (машиночитаемо), для показа переводим в «19 июля» здесь же. */
+const GH_REPO = 'genlab-1c/prism';
 const MONTHS_RU = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня',
   'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
 const ruDate = (iso) => {
@@ -710,7 +922,13 @@ function loadChangelog() {
     if (h) {
       if (cur) entries.push(cur);
       const { short, full } = ruDate(h[1]);
-      cur = { date: h[1], dateShort: short, dateFull: full, title: h[2].trim(), summary: '', items: [] };
+      // Версия в заголовке записи. Чип версии обычно приходит из git-тега, но пока релиз не
+      // оттегирован, тега нет, а сказать «это версия такая-то» уже нужно. Тогда номер пишется
+      // прямо в заголовке, а когда тег появится, запись и релиз сойдутся по дате как обычно.
+      let title = h[2].trim(), version = null;
+      const v = title.match(/^(v\d+\.\d+\.\d+)\s*·\s*(.+)$/);
+      if (v) { version = v[1]; title = v[2].trim(); }
+      cur = { date: h[1], dateShort: short, dateFull: full, title, version, summary: '', items: [], outro: [] };
       continue;
     }
     if (!cur) continue;            // всё до первой записи (заголовок H1, интро) — пропускаем
@@ -718,15 +936,162 @@ function loadChangelog() {
     const b = raw.match(/^\s*[-*]\s+(.+?)\s*$/);
     if (b) { cur.items.push(b[1].trim()); continue; }
     const t = raw.trim();
-    if (!t) continue;
-    // не пункт и не заголовок: продолжение (перенос строки) последнего пункта, иначе — пояснение записи
-    if (cur.items.length) cur.items[cur.items.length - 1] += ' ' + t;
-    else cur.summary = (cur.summary ? cur.summary + ' ' : '') + t;
+    if (!t) { cur.gap = true; continue; }   // пустая строка разрывает абзац
+    // Не пункт и не заголовок. Различаем по отступу: строка с отступом — перенос последнего
+    // пункта, строка с нулевой позиции — самостоятельный абзац. Без этого текст после списка
+    // приклеивался к последнему пункту и читался как его продолжение.
+    const indented = /^\s/.test(raw);
+    if (cur.items.length && indented) { cur.items[cur.items.length - 1] += ' ' + t; cur.gap = false; continue; }
+    if (cur.items.length) {
+      if (cur.gap || !cur.outro.length) cur.outro.push(t);
+      else cur.outro[cur.outro.length - 1] += ' ' + t;
+      cur.gap = false;
+      continue;
+    }
+    cur.summary = (cur.summary ? cur.summary + ' ' : '') + t;
+    cur.gap = false;
   }
   if (cur) entries.push(cur);
   return entries;
 }
 const changelog = loadChangelog();
+// Модели в записях выделены **жирным**. Имя, совпавшее с моделью лидерборда, превращается
+// в ссылку на её карточку: в модалке журнала и в RSS-ленте.
+const modelIdByName = new Map(models.map((m) => [m.name, m.id]));
+for (const e of changelog) {
+  const found = new Map();
+  for (const hit of [e.title, e.summary, ...e.items, ...(e.outro || [])].join('\n').matchAll(/\*\*([^*]+)\*\*/g)) {
+    if (modelIdByName.has(hit[1])) found.set(hit[1], modelIdByName.get(hit[1]));
+  }
+  e.models = [...found].map(([name, id]) => ({ name, id }));
+}
+
+/* ---- 5e. Релизы бенчмарка (git-теги + заголовки с GitHub) ----
+   Второй поток журнала: версии. Даты и номера берём из тегов репозитория (значит CI обязан
+   их выкачивать: deploy.yml держит fetch-depth 0). Заголовок релиза живёт только на GitHub,
+   поэтому тянем его API на билде и кладём в src/data/releases.json — этот кэш и выручает,
+   когда сборка идёт офлайн или упёрлась в лимит API. Запасной вариант — тема тега. */
+const RELEASES_CACHE = path.join(WEB, 'src', 'data', 'releases.json');
+// Первый абзац текста релиза, без markdown: строка «## [1.9.1] — дата» и списки пропускаются.
+const firstParagraph = (body) => {
+  const para = String(body || '').replace(/\r/g, '').split(/\n\s*\n/)
+    .find((x) => x.trim() && !/^\s*#/.test(x) && !/^\s*[-*]\s/.test(x));
+  return para ? para.replace(/\s*\n\s*/g, ' ').replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/`([^`]+)`/g, '$1').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').trim() : '';
+};
+const cleanTitle = (t) => String(t || '')
+  .replace(/^PRISM\s+v?\d+(?:\.\d+)*\s*[—–-]\s*/i, '')   // «PRISM v1.9.1 — ...» → номер уже есть в чипе
+  .replace(/\.$/, '').trim();
+
+async function releaseTitles() {
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 4000);
+    const r = await fetch(`https://api.github.com/repos/${GH_REPO}/releases?per_page=100`,
+      { headers: { 'User-Agent': 'prism-web' }, signal: ctrl.signal });
+    clearTimeout(t);
+    if (r.ok) {
+      const map = {};
+      for (const rel of await r.json()) map[rel.tag_name] = { title: cleanTitle(rel.name), summary: firstParagraph(rel.body) };
+      fs.writeFileSync(RELEASES_CACHE, JSON.stringify(map, null, 2) + '\n');
+      return map;
+    }
+  } catch { /* сети нет или лимит API — ниже подхватим кэш */ }
+  try { return readJSON(RELEASES_CACHE); } catch { return {}; }
+}
+
+async function loadReleases() {
+  let raw = '';
+  try {
+    raw = execSync("git tag -l --sort=-creatordate --format='%(refname:short)|%(creatordate:short)|%(contents:subject)'",
+      { cwd: REPO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  } catch { return []; }                       // не git-чекаут (архив, песочница) — лента просто пустая
+  const titles = await releaseTitles();
+  const out = [];
+  for (const line of raw.split('\n')) {
+    const [tag, date, subject] = line.trim().replace(/^'|'$/g, '').split('|');
+    if (!/^v\d+\.\d+\.\d+$/.test(tag || '')) continue;   // только релизные теги (paper-baseline и прочие — мимо)
+    const { short, full } = ruDate(date);
+    out.push({ kind: 'release', date, dateShort: short, dateFull: full, version: tag,
+      // кэш старого формата хранил только строку-заголовок
+      title: (typeof titles[tag] === 'string' ? titles[tag] : titles[tag]?.title) || cleanTitle(subject),
+      summary: typeof titles[tag] === 'object' ? titles[tag].summary || '' : '',
+      url: `https://github.com/${GH_REPO}/releases/tag/${tag}` });
+  }
+  return out;
+}
+const releases = await loadReleases();
+
+/* ---- 5f. RSS-лента журнала (public/feed.xml) ----
+   Те же два потока, что в модалке журнала: записи docs/changelog.md и релизы. У записей
+   журнала нет своей страницы на сайте — ссылка ведёт на лидерборд, где изменение видно;
+   guid делаем по дате, он стабилен между сборками. Релиз ведёт на свою страницу GitHub.
+   SITE обязан совпадать с `site` в astro.config.mjs. */
+const SITE = 'https://prism.genlab-1c.ru';
+const xmlEscape = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const cdata = (html) => `<![CDATA[${String(html).replace(/]]>/g, ']]]]><![CDATA[>')}]]>`;
+const modelUrl = (id) => `${SITE}/m/${id}/`;
+// **жирное** → <b>, а если это модель из записи — ссылка на её карточку
+const richText = (t, links = {}) => xmlEscape(t)
+  .replace(/\*\*([^*]+)\*\*/g, (_, name) =>
+    links[name] ? `<a href="${links[name]}"><b>${name}</b></a>` : `<b>${name}</b>`)
+  // markdown-ссылка [текст](url): в ленте это обычная ссылка. Абсолютный адрес обязателен —
+  // читалка открывает запись вне сайта, относительный путь ей не на что разрешить.
+  .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, href) => `<a href="${href}">${label}</a>`);
+const rfc822 = (iso) => new Date(`${iso}T12:00:00+03:00`).toUTCString();
+function writeFeed() {
+  const items = [
+    ...changelog.map((e) => {
+      const links = Object.fromEntries(e.models.map((m) => [m.name, modelUrl(m.id)]));
+      const html = [
+        e.summary && `<p>${richText(e.summary, links)}</p>`,
+        e.items.length === 1 && !e.summary
+          ? `<p>${richText(e.items[0], links)}</p>`
+          : e.items.length && `<ul>${e.items.map((it) => `<li>${richText(it, links)}</li>`).join('')}</ul>`,
+        ...(e.outro || []).map((t) => `<p>${richText(t, links)}</p>`),
+      ].filter(Boolean).join('');
+      return {
+        date: e.date, title: e.title.replace(/\*\*([^*]+)\*\*/g, '$1'),
+        // одна модель в записи — ведём прямо на её карточку, иначе на лидерборд
+        link: e.models.length === 1 ? modelUrl(e.models[0].id) : `${SITE}/`,
+        guid: `prism-changelog-${e.date}`, permalink: false, html,
+      };
+    }),
+    ...releases.map((r) => ({
+      date: r.date, title: `PRISM ${r.version}${r.title ? ` — ${r.title}` : ''}`, link: r.url, guid: r.url, permalink: true,
+      html: `${r.summary ? `<p>${xmlEscape(r.summary)}</p>` : ''}<p><a href="${r.url}">Релиз ${r.version} на GitHub</a></p>`,
+    })),
+  ].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  const body = items.map((it) => `    <item>
+      <title>${xmlEscape(it.title)}</title>
+      <link>${xmlEscape(it.link)}</link>
+      <guid isPermaLink="${it.permalink}">${xmlEscape(it.guid)}</guid>
+      <pubDate>${rfc822(it.date)}</pubDate>
+      <description>${cdata(it.html)}</description>
+    </item>`).join('\n');
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>PRISM: бенчмарк генерации кода 1С</title>
+    <link>${SITE}/</link>
+    <atom:link href="${SITE}/feed.xml" rel="self" type="application/rss+xml" />
+    <description>Журнал изменений PRISM, открытого исполняемого бенчмарка генерации кода 1С:Предприятия. Новые модели в лидерборде, рост банка задач, пересчёты баллов и релизы.</description>
+    <language>ru</language>
+    <image>
+      <url>${SITE}/assets/icon-144.png</url>
+      <title>PRISM: бенчмарк генерации кода 1С</title>
+      <link>${SITE}/</link>
+      <width>144</width>
+      <height>144</height>
+    </image>
+${items.length ? `    <lastBuildDate>${rfc822(items[0].date)}</lastBuildDate>\n` : ''}${body}
+  </channel>
+</rss>
+`;
+  fs.writeFileSync(path.join(WEB, 'public', 'feed.xml'), xml);
+  return items.length;
+}
+const feedItems = writeFeed();
 
 /* ---- 6. Мета для шапки/чипов ---- */
 const pyproject = fs.readFileSync(path.join(REPO, 'pyproject.toml'), 'utf8');
@@ -742,7 +1107,6 @@ const tasksB = Math.max(0, ...Object.values(B.summary).map((m) => m.taskCount));
 
 /* ---- 6b. Репозиторий и звёзды (для ссылки/бейджа в шапке) ----
    Звёзды тянем с GitHub API на билде; офлайн/недоступно → null (бейдж без числа). */
-const GH_REPO = 'genlab-1c/prism';
 let repoStars = null;
 try {
   const ctrl = new AbortController();
@@ -755,9 +1119,14 @@ try {
 const OUT = path.join(WEB, 'src', 'data', 'leaderboard.json');
 fs.mkdirSync(path.dirname(OUT), { recursive: true });
 fs.writeFileSync(OUT, JSON.stringify({
-  meta: { version, models: models.length, tasksA, tasksB, gens, cases, lastRun, profileCols, tagLabels, changelog, repo: { url: `https://github.com/${GH_REPO}`, stars: repoStars } },
+  meta: { version, models: models.length, tasksA, tasksB, gens, cases, lastRun, profileCols, tagLabels, changelog, releases, repo: { url: `https://github.com/${GH_REPO}`, stars: repoStars } },
   models,
 }, null, 2) + '\n');
 
-console.log(`✓ leaderboard.json — ${models.length} моделей · A ${tasksA} / B ${tasksB} задач · v${version} · журнал ${changelog.length} записей`);
+console.log(`✓ leaderboard.json — ${models.length} моделей · A ${tasksA} / B ${tasksB} задач · v${version} · журнал ${changelog.length} записей + ${releases.length} релизов · feed.xml ${feedItems}`);
 console.log(`✓ public/data/gen — ${models.length} файлов, ${genCount} генераций с подсветкой BSL`);
+{
+  const s = matrix.tasks.map((t) => (t.n ? t.solved / t.n : 0));
+  const worst = matrix.tasks[s.indexOf(Math.min(...s))];
+  console.log(`✓ public/data/task_matrix.json — ${matrix.tasks.length} задач × ${matrix.models.length} моделей · труднее всех ${worst.id} (${Math.round(Math.min(...s) * 100)}%)`);
+}

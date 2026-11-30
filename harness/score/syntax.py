@@ -6,7 +6,14 @@
     парсер молча проглатывает).
  2. Иначе число КОРНЕВЫХ причин n = кластеры ParseError (каскад ≤cluster_gap строк =
     одна причина) + compile-блокеры (compile_blocker_codes из протокола).
- 3. Балл — по thresholds оси S из протокола L1 (порогов в коде нет).
+ 3. Вердикт «собирается ли» даёт движок, который код ИСПОЛНЯЕТ (compile_check протокола):
+    BSL LS — парсер, а не компилятор, и снисходителен. Если движок модуль не разобрал,
+    причин не может быть ноль: n = max(n, 1). Ошибки разрешения имён (not_syntax) в счёт
+    не идут — по конституции несуществующие имена вне оси S.
+ 4. Балл — по thresholds оси S из протокола L1 (порогов в коде нет).
+ 5. Модуль не собрался → балл не выше compile_check.ceiling: оценки выше потолка
+    УТВЕРЖДАЮТ, что модуль компилируется, а он нет. Раньше одна корневая причина
+    давала 8 из 10 несобравшемуся модулю, и эта восьмёрка тянула вверх итог Q.
 
 Стиль/стандарты (OneStatementPerLine, DeprecatedCurrentDate, …) в S НЕ входят —
 они уходят в O (см. excludes протокола). Диагностики даёт harness/execute/bsl_ls.py;
@@ -19,20 +26,42 @@ import re
 
 from harness.loaders import ProtocolL1
 
-# Структурная парность: открывающее ключевое слово → закрывающее
+# Структурная парность: открывающее ключевое слово → закрывающее.
+# Считаем ОБА языка: BSL принимает и русские, и английские ключевые слова, а модели их мешают
+# в одном модуле. Видя только русские, проверка слепла на английских открывашках и звала
+# сбалансированным код с незакрытым `for each … do` (наблюдалось у GigaChat).
 _PAIRS = (
-    (r"\bфункция\b", r"\bконецфункции\b"),
-    (r"\bпроцедура\b", r"\bконецпроцедуры\b"),
-    (r"\bесли\b", r"\bконецесли\b"),
-    (r"\bцикл\b", r"\bконеццикла\b"),
-    (r"\bпопытка\b", r"\bконецпопытки\b"),
+    (r"\bфункция\b|\bfunction\b", r"\bконецфункции\b|\bendfunction\b"),
+    (r"\bпроцедура\b|\bprocedure\b", r"\bконецпроцедуры\b|\bendprocedure\b"),
+    (r"\bесли\b|\bif\b", r"\bконецесли\b|\bendif\b"),
+    (r"\bцикл\b|\bdo\b", r"\bконеццикла\b|\benddo\b"),
+    (r"\bпопытка\b|\btry\b", r"\bконецпопытки\b|\bendtry\b"),
 )
 
 
+def compile_verdict(output: str, protocol: ProtocolL1) -> tuple[bool, str]:
+    """Разобрал ли движок модуль. Возвращает (разобран, текст первой значимой ошибки).
+
+    Ошибки разрешения имён (`Symbol not found` и т.п.) считаем «разобран»: по конституции
+    несуществующие имена — не синтаксис, они проявятся на осях M/P. Так вердикт не зависит
+    от того, насколько словарь движка совпадает с платформой (пробелы OneScript — отдельная тема).
+    """
+    check = protocol.axes["S"].compile_check or {}
+    text = (output or "").strip()
+    if not text or (check.get("clean_marker") or "No errors.") in text:
+        return True, ""
+    if any(marker in text for marker in check.get("not_syntax") or []):
+        return True, ""
+    return False, text.splitlines()[0][:200] if text else ""
+
+
 def score_s(
-    diagnostics: list[dict], protocol: ProtocolL1, module_text: str | None = None
+    diagnostics: list[dict],
+    protocol: ProtocolL1,
+    module_text: str | None = None,
+    compile_output: str | None = None,
 ) -> tuple[int, dict]:
-    """S = компилируемость: парность + кластеры ParseError + compile-блокеры → балл."""
+    """S = компилируемость: парность + причины парсера + вердикт движка → балл."""
     s_axis = protocol.axes["S"]
     gap = s_axis.cluster_gap or 3
     blocker_codes = set(s_axis.compile_blocker_codes or [])
@@ -43,7 +72,17 @@ def score_s(
     blockers = [d for d in diagnostics if d["code"] in blocker_codes]
     n = clusters + len(blockers)
 
+    parsed, compile_error = (True, "")
+    if compile_output is not None:
+        parsed, compile_error = compile_verdict(compile_output, protocol)
+        if not parsed:
+            n = max(n, 1)  # движок не собрал — значит причина есть, сколько именно, он не скажет
+
     score = 0 if not balanced else protocol.scoring("S").score_for(n)  # pre_check → 0 минуя таблицу
+    if not parsed:
+        # Баллы выше потолка утверждают, что модуль собирается. Без потолка одна корневая
+        # причина давала 8 из 10 несобравшемуся модулю, и эта восьмёрка тянула вверх Q.
+        score = min(score, syntax_ceiling(protocol))
     detail = {
         "root_causes": n,
         "parse_error_clusters": clusters,
@@ -52,10 +91,24 @@ def score_s(
         "balance_detail": balance_detail,
         "error_codes": sorted({d["code"] for d in parse_errors + blockers}),
     }
+    if compile_output is not None:
+        detail["engine_parsed"] = parsed
+        if compile_error:
+            detail["engine_error"] = compile_error
     return score, detail
 
 
 # ── внутреннее ───────────────────────────────────────────────────────────────
+
+
+def syntax_ceiling(protocol: ProtocolL1) -> int:
+    """Потолок балла для модуля, который не собрался (compile_check.ceiling протокола).
+
+    Нет в протоколе — потолка нет: правило объявляется в данных, код его не выдумывает.
+    """
+    check = protocol.axes["S"].compile_check or {}
+    value = check.get("ceiling")
+    return 10 if value is None else int(value)
 
 
 def _cluster_lines(lines: list[int], gap: int) -> int:

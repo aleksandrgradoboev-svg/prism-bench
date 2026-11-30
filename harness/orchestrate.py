@@ -49,13 +49,20 @@ from harness.score.optimization import score_o
 from harness.score.optimization_b_exec import score_o_b_exec
 from harness.score.optimization_exec import score_o_exec
 from harness.score.platform import score_p
-from harness.score.quality import SCORER_TO_AXIS, compute_q
-from harness.score.syntax import _cluster_lines, score_s
+from harness.score.quality import SCORER_TO_AXIS, compute_q, coverage
+from harness.score.syntax import _cluster_lines, score_s, syntax_ceiling
 from harness.ui import brand_title, console, progress_bar
 
-# Порог корректности для оси O: ниже него задача считается нерешённой и O = N/A (оптимальность
-# неверного кода бессмысленна). TODO: вынести в metrics/smop_l1_auto.yaml (ось O), пока константа.
-O_CORRECTNESS_GATE = 5.0
+
+def o_correctness_gate(protocol: ProtocolL1) -> float:
+    """Ниже какого M оптимальность не меряем (ось O, correctness_gate.m_below протокола).
+
+    Оптимальность нерешённой задачи бессмысленна: быстрее всего работает код, который
+    задачу не решает. Значение живёт в YAML — порогов в коде репозиторий не держит;
+    ключа нет → гейта нет, а не «подставим пять от себя».
+    """
+    gate = (protocol.axes["O"].correctness_gate or {}).get("m_below")
+    return float("-inf") if gate is None else float(gate)
 
 
 def _concurrency() -> int:
@@ -83,11 +90,9 @@ def _failed_generation_run(r: dict, axes) -> dict | None:
         reason = (r.get("error") or "генерация не удалась")[:200]
         scores: dict = {a: None for a in axes}
         scores["Q"] = None
-        return {
-            "scores": scores,
-            "bands": {"M": None, "P": None},
-            "detail": {a: {"reason": f"генерация не удалась: {reason}"} for a in axes},
-        }
+        detail: dict = {a: {"reason": f"генерация не удалась: {reason}"} for a in axes}
+        detail["coverage"] = {"measured": 0, "applicable": len(axes)}
+        return {"scores": scores, "bands": {"M": None, "P": None}, "detail": detail}
     return None
 
 
@@ -177,16 +182,49 @@ def _score_syntax(
         run = _onec_run_for(task, code, work_dir, instr)
         if run.status in ("infra_error", "no_result"):
             return None, {"reason": f"исполнение не состоялось ({run.status})"}
+        if run.compiler_exit:  # компилятор упал на модуле → модуль не компилируется → S=0
+            # Аналог pre_check протокола (дисбаланс парности → 0): балл минуя таблицу,
+            # потому что корневые причины посчитать нечем — компилятор не дожил до отчёта.
+            return 0, {
+                "root_causes": None,
+                "instrument": "1С /CheckModules",
+                "engine_parsed": False,  # вердикт нужен и здесь: аудит читает его, а не балл
+                "errors": run.compile_errors,
+                "compiler_exit": run.compiler_exit,
+            }
         gap = protocol.axes["S"].cluster_gap or 3  # соседние ошибки = одна корневая причина
         clusters = _cluster_lines(sorted(run.compile_error_lines), gap)
-        return protocol.scoring("S").score_for(clusters), {
+        score = protocol.scoring("S").score_for(clusters)
+        if clusters:
+            # Тут вердикт точный: ошибки от самого компилятора платформы, значит модуль
+            # не собирается. Потолок общий с кат. A — баллы выше него утверждают обратное.
+            score = min(score, syntax_ceiling(protocol))
+        return score, {
             "root_causes": clusters,
             "instrument": "1С /CheckModules",
+            "engine_parsed": not clusters,
             "errors": run.compile_errors,
         }
     if instr.diagnostics is None:
         return None, {"reason": f"BSL LS недоступен — {bsl_ls.unavailable_reason()}"}
-    return score_s(instr.diagnostics, protocol, code)
+    # Вердикт «собирается ли» — у движка, который этот же код ИСПОЛНЯЕТ на оси M. BSL LS
+    # остаётся мерой тяжести: он парсер, а не компилятор (см. compile_check в протоколе).
+    return score_s(
+        instr.diagnostics, protocol, code, compile_output=_engine_check(code, work_dir, instr)
+    )
+
+
+def _engine_check(code: str, work_dir: Path, instr: Instruments) -> str | None:
+    """Вывод `oscript -check` по модулю кандидата. None — раннер недоступен, вердикта нет."""
+    if instr.runner is None or not instr.runner.available():
+        return None
+    work_dir.mkdir(parents=True, exist_ok=True)
+    script = work_dir / "cand.check.os"
+    script.write_text(code, encoding="utf-8")
+    res = instr.runner.check_os(script)
+    if res.timed_out:  # таймаут разбора — вердикта нет, тяжесть считает парсер
+        return None
+    return f"{res.stdout}\n{res.stderr}".strip()
 
 
 def _score_optimization(
@@ -305,16 +343,17 @@ def score_candidate(
             scores[axis], detail[axis] = SCORERS[axis](task, code, protocol, work_dir, instr)
     # Гейт корректности O: оптимальность НЕрешённой задачи бессмысленна — «эффективно, но неверно»
     # не должно давать высокий O. Меряем O только если решение по сути верное (M ≥ порога), иначе N/A.
-    if (
-        scores.get("M") is not None
-        and scores["M"] < O_CORRECTNESS_GATE
-        and scores.get("O") is not None
-    ):
+    gate = o_correctness_gate(protocol)
+    if scores.get("M") is not None and scores["M"] < gate and scores.get("O") is not None:
         scores["O"] = None
         og = detail.setdefault("O", {})
         og["gated_by_m"] = True
-        og["note"] = f"оптимальность не оцениваем — задача не решена (M<{O_CORRECTNESS_GATE:g})"
+        og["note"] = f"оптимальность не оцениваем — задача не решена (M<{gate:g})"
     scores["Q"] = compute_q(scores, task.category, constitution)
+    # Охват идёт рядом с Q всегда: Q считается по измеренным осям, поэтому без охвата
+    # неполная запись выглядит наравне с полной, хотя за её баллом стоит меньше проверок.
+    measured, applicable = coverage(scores, task.category, constitution)
+    detail["coverage"] = {"measured": measured, "applicable": applicable}
     return scores, detail
 
 
@@ -325,7 +364,7 @@ def run(
     experiment_path: Path,
     edition_name: str,
     runner: Runner,
-    model_ids: set[str] | None = None,
+    model_names: set[str] | None = None,
     task_ids: set[str] | None = None,
 ) -> dict:
     constitution = load_constitution()
@@ -341,7 +380,10 @@ def run(
     # Кандидаты в порядке эксперимента; уникальное имя файла → ключ диагностик BSL LS
     records = []
     for tr in experiment["task_results"]:
-        if model_ids is not None and tr["model_id"] not in model_ids:
+        # Фильтр по ИМЕНИ, а не по id: id привязан к каналу доступа и у части моделей
+        # менялся (OpenRouter ↔ AITUNNEL), поэтому в корпусе одна модель встречается под
+        # двумя id. Имя стабильно — по нему же группируют воронка и статистика.
+        if model_names is not None and tr["model_name"] not in model_names:
             continue  # частичный скоринг: считаем только указанные модели
         if task_ids is not None and tr["task_id"] not in task_ids:
             continue  # частичный скоринг: считаем только указанные задачи
@@ -546,10 +588,13 @@ def print_leaderboard(result: dict) -> None:
             s = r["scores"]
             if s.get("Q") is None:
                 continue
-            bucket = by_model.setdefault(t["model_name"], {a: [] for a in axes})
+            bucket = by_model.setdefault(t["model_name"], {a: [] for a in axes} | {"cov": []})
             for a in axes:
                 if s.get(a) is not None:
                     bucket[a].append(s[a])
+            cov = (r.get("detail") or {}).get("coverage") or {}
+            if cov.get("applicable"):
+                bucket["cov"].append(cov["measured"] / cov["applicable"])
     if not by_model:
         return
 
@@ -566,6 +611,9 @@ def print_leaderboard(result: dict) -> None:
     for col in ("S̄", "M̄", "Ō", "P̄"):
         table.add_column(col, justify="right")
     table.add_column("Q̄", justify="right", style="bold")  # ключ ранжирования
+    # Q усредняет ТОЛЬКО измеренные оси, поэтому у записи с выпавшими осями он завышен.
+    # Охват держит это на виду: Q̄=6 при полноте 100% и при 60% — разные утверждения.
+    table.add_column("полнота", justify="right")
     table.add_column("n", justify="right")
     ranked = sorted(
         by_model.items(),
@@ -573,6 +621,7 @@ def print_leaderboard(result: dict) -> None:
         reverse=True,
     )
     for i, (name, b) in enumerate(ranked, 1):
+        share = sum(b["cov"]) / len(b["cov"]) if b["cov"] else None
         table.add_row(
             str(i),
             name,
@@ -581,6 +630,7 @@ def print_leaderboard(result: dict) -> None:
             avg(b["O"]),
             avg(b["P"]),
             avg(b["Q"], 2),
+            f"{share:.0%}" if share is not None else "—",
             str(len(b["Q"])),
         )
     console.print(table)
@@ -765,32 +815,39 @@ def score_report(
             "    ось M выйдет «не измерена» (score=None) для всех кандидатов.", style="dim"
         )
 
-    model_ids = None
-    if model_keys:  # ключи каталога → id моделей (run/auto_l1 оперируют id)
+    model_names = None
+    if model_keys:  # ключи каталога → ИМЕНА моделей (id привязан к каналу и не стабилен)
         catalog = load_generation().models
-        model_ids = {catalog[k].id for k in model_keys if k in catalog}
+        model_names = {catalog[k].name for k in model_keys if k in catalog}
         unknown = [k for k in model_keys if k not in catalog]
         if unknown:
             console.print(
                 f"  [yellow]●[/yellow] нет в каталоге, пропущены: {', '.join(unknown)}",
                 highlight=False,
             )
-        if not model_ids:
+        if not model_names:
             raise SystemExit("ни одной известной модели в --models")
 
     task_id_set = set(task_ids) if task_ids else None
-    result = run(experiment_path, edition_name, runner, model_ids=model_ids, task_ids=task_id_set)
+    result = run(
+        experiment_path, edition_name, runner, model_names=model_names, task_ids=task_id_set
+    )
+    if (model_names or task_id_set) and not result["tasks"]:
+        # Иначе дозапись ниже молча сохранит ВСЁ прежнее и отчитается об успехе.
+        raise SystemExit(
+            "фильтр не совпал ни с одной парой эксперимента — проверьте --models / --task"
+        )
 
     out_path = out_path or (PRISM / "results" / "auto" / f"{result['experiment_id']}_auto_l1.json")
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
-    if (model_ids is not None or task_id_set is not None) and out_path.exists():  # дозапись
+    if (model_names is not None or task_id_set is not None) and out_path.exists():  # дозапись
         # сохранить группы, НЕ попавшие под пересчёт (модель ИЛИ задача вне фильтра)
         prev = json.loads(out_path.read_text(encoding="utf-8"))
         kept = [
             g
             for g in prev.get("tasks", [])
-            if (model_ids is not None and g["model_id"] not in model_ids)
+            if (model_names is not None and g["model_name"] not in model_names)
             or (task_id_set is not None and g["task_id"] not in task_id_set)
         ]
         n_new = len(result["tasks"])
@@ -832,6 +889,9 @@ _FUNNEL_STYLE = {
     "неверный ответ": ("yellow", "▓"),
     "ошибка выполнения": ("dark_orange3", "▒"),
     "не компилируется": ("red", "░"),
+    # Сбой окружения — не место модели в ряду «хорошо → плохо», это отсутствие замера.
+    # Поэтому нейтральный серый и отдельный символ, а не край градиента.
+    "не измерено": ("grey50", "·"),
 }
 _FUNNEL_BAR_WIDTH = 20
 

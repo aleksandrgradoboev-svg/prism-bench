@@ -144,3 +144,101 @@ def test_integration_clean_and_broken(proto, tmp_path):
     )
     assert s_good == 10
     assert s_bad == 0 and not det_bad["balanced"]  # обрезанная генерация
+
+
+# ── английские ключевые слова BSL ────────────────────────────────────────────
+
+
+def test_parity_counts_english_keywords(proto):
+    """BSL принимает английские ключевые слова, и модели мешают их с русскими.
+
+    Видя только русские, проверка парности звала сбалансированным код с незакрытым
+    `for each … do`: открывашку она не замечала вовсе.
+    """
+    broken = "Функция Ф()\n for each э in м do\n  если истина тогда\n КонецФункции"
+    score, detail = syntax.score_s([], proto, module_text=broken)
+    assert score == 0 and detail["balanced"] is False
+
+
+def test_parity_accepts_mixed_language_blocks(proto):
+    """Русская открывашка с английским закрытием — код парный, S не обнулять."""
+    mixed = "Function Ф()\n Если Истина Тогда\n  Возврат 1;\n EndIf;\nКонецФункции"
+    score, detail = syntax.score_s([], proto, module_text=mixed)
+    assert detail["balanced"] is True and score == 10
+
+
+# ── вердикт движка исполнения (compile_check протокола) ─────────────────────
+
+
+def test_engine_failure_forces_at_least_one_cause(proto):
+    """Движок не собрал модуль — значит причина есть, даже если парсер её не увидел.
+
+    Ровно эта дыра и была: BSL LS ставил «компилируется без ошибок» коду, который
+    OneScript не разбирает. Точного числа причин движок не даёт, поэтому минимум один.
+    """
+    out = "{Модуль /sandbox/cand.check.os / Error in line 4,1 / Expecting symbol: Do}"
+    score, detail = syntax.score_s(
+        [], proto, module_text="Функция Ф() КонецФункции", compile_output=out
+    )
+    assert detail["root_causes"] == 1
+    assert detail["engine_parsed"] is False and "Expecting symbol" in detail["engine_error"]
+    # Одна причина по таблице стоит 8, но модуль НЕ собрался, а баллы выше потолка
+    # утверждают обратное — отсюда срезка до compile_check.ceiling (см. следующий тест).
+    assert score == syntax.syntax_ceiling(proto) == 6
+
+
+def test_broken_module_cannot_score_above_the_ceiling(proto):
+    """Восьмёрка и десятка означают «собирается». Не собрался — выше потолка не поднимаемся.
+
+    Без потолка несобравшийся модуль с одной причиной давал S=8, и эта восьмёрка тянула
+    вверх Q: запись (S=8, M=0, остальное не измерено) получала Q=4.0 против 3.33 у модуля,
+    который собрался, дошёл до базы и наврал в метаданных. Перекос был не виден, пока ось P
+    ставила ноль всему, что до базы не дошло; снятие того нуля его обнажило.
+    """
+    broken = "{Модуль / Error in line 4,1 / Expecting symbol: Do}"
+    for causes in (0, 1):
+        diags = [{"code": "ParseError", "line": 10}] * causes
+        score, _ = syntax.score_s(
+            diags, proto, module_text="Функция Ф() КонецФункции", compile_output=broken
+        )
+        assert score <= syntax.syntax_ceiling(proto)
+    # Потолок живёт в протоколе, а не в коде: нет ключа — нет и срезки.
+    bare = proto.model_copy(deep=True)
+    bare.axes["S"].compile_check = {}
+    assert syntax.syntax_ceiling(bare) == 10
+
+
+def test_engine_clean_keeps_parser_verdict(proto):
+    """Движок собрал — балл остаётся тем, что насчитал парсер."""
+    score, detail = syntax.score_s(
+        [], proto, module_text="Функция Ф() КонецФункции", compile_output="No errors."
+    )
+    assert score == 10 and detail["root_causes"] == 0 and detail["engine_parsed"] is True
+
+
+def test_unresolved_name_is_not_a_syntax_error(proto):
+    """`Symbol not found` — не синтаксис: по конституции несуществующие имена вне оси S.
+
+    Иначе балл зависел бы от того, насколько словарь OneScript совпадает с платформой 1С.
+    """
+    out = "{Модуль / Error in line 2,9 / Symbol not found ДобавитьКДате}"
+    score, detail = syntax.score_s(
+        [], proto, module_text="Функция Ф() КонецФункции", compile_output=out
+    )
+    assert score == 10 and detail["engine_parsed"] is True
+
+
+def test_parity_still_wins_over_engine(proto):
+    """Разрушенная структура — по-прежнему ноль, даже если движок промолчал.
+
+    Без этого обрезанная генерация поднялась бы с 0 до 8 (проверено на корпусе: 18 записей).
+    """
+    truncated = "Функция Ф()\n Если Истина Тогда\n  Возврат 1;\n"
+    score, detail = syntax.score_s([], proto, module_text=truncated, compile_output="No errors.")
+    assert score == 0 and detail["balanced"] is False
+
+
+def test_no_engine_verdict_changes_nothing(proto):
+    """Раннер недоступен — вердикта нет, считает только парсер (как было раньше)."""
+    score, detail = syntax.score_s([], proto, module_text="Функция Ф() КонецФункции")
+    assert score == 10 and "engine_parsed" not in detail

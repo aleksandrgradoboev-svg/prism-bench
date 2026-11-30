@@ -15,21 +15,23 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from pathlib import Path
 
 from pydantic import BaseModel
 
 from harness.execute.runner import Runner, get_runner
 from harness.loaders import ProtocolL1, TaskPerf
-from harness.score.cost_model import HELPERS, instrument
+from harness.score.cost_model import HELPERS, HELPERS_LINES, instrument
 from harness.score.meaning import detect_entry_point
 
 OK_MARKER = "PRISM_O_OK"
 
 # Прогон под -codestat кратно медленнее обычного исполнения (инструментирование счётчика
-# + подменённые аналоги встроенных). Лимит выше, чем у оси M (15с), иначе корректные
-# O(n²)-решения упираются в таймаут под нагрузкой. Таймаут остаётся сигналом «слишком
-# медленно» только для действительно патологических решений (экспонента и т.п.).
+# + подменённые аналоги встроенных). Бюджет выше, чем у оси M, иначе корректные O(n²)-решения
+# в него не укладываются. Считается ПРОЦЕССОРНОЕ время, а не настенное: настенное зависит от
+# того, чем ещё занята машина, и балл начинал зависеть от очереди. Значение живёт в протоколе
+# (exec_scoring.cpu_limit_s); константа ниже — запасное, если протокол его не задаёт.
 O_EXEC_TIMEOUT_S = 60
 
 
@@ -43,6 +45,33 @@ class OptExecResult(BaseModel):
     sizes: list[int] = []
     entry_point: str | None = None
     note: str = ""
+    # Где именно замер сорвался. Номер строки — в координатах КОДА МОДЕЛИ, а не
+    # замерочного файла: в файле выше лежит блок хелперов, и сырые номера сбивают с толку.
+    fail_size: int | None = None
+    fail_line: int | None = None
+    fail_message: str = ""
+
+
+_LINE_RE = re.compile(r"Error in line:?\s*(\d+)")
+
+
+def _locate(raw: str, candidate_lines: int) -> tuple[int | None, str]:
+    """Строка кода МОДЕЛИ и человеческий текст ошибки из вывода OneScript.
+
+    Замерочный файл — это блок хелперов, потом код модели, потом генератор входа из
+    perf.yaml. Поэтому номер строки из сообщения сдвинут на длину хелперов, и без перевода
+    «Error in line: 72» читается как несуществующая строка 72 ответа модели.
+    """
+    message = raw.rsplit(" / ", 1)[-1].strip(" }") if " / " in raw else raw.strip()
+    found = _LINE_RE.search(raw)
+    if not found:
+        return None, message
+    file_line = int(found.group(1))
+    if file_line <= HELPERS_LINES:
+        return None, f"{message} (внутри инструментированных хелперов, строка {file_line})"
+    if file_line > candidate_lines:
+        return None, f"{message} (в генераторе входа из perf.yaml)"
+    return file_line - HELPERS_LINES, message
 
 
 def _subst(snippet: str, n: int, entry: str) -> str:
@@ -88,6 +117,7 @@ def score_o_exec(
     candidate_lines = code.count("\n") + 1  # строки тела (генерация входа — ниже)
     work_dir.mkdir(parents=True, exist_ok=True)
 
+    timeout = protocol.o_exec_scoring().cpu_limit_s or timeout
     ops, sizes = [], []
     for n in perf.sizes:
         body = (
@@ -101,8 +131,17 @@ def score_o_exec(
         stat.unlink(missing_ok=True)
         script.write_text(code + "\n" + body, encoding="utf-8")
         res = runner.run_os_codestat(script, stat, timeout=timeout)
-        if res.timed_out:
-            if ops:  # на меньших размерах считалось, а тут завис → слишком медленно
+        if res.timed_out:  # сторож по НАСТЕННЫМ часам: окружение, а не код → ось не измерена
+            return OptExecResult(
+                score=None,
+                p_opt=perf.p_opt,
+                ops=ops,
+                sizes=sizes,
+                entry_point=entry,
+                note=f"сторожевой лимит окружения на размере {n} — замер не состоялся",
+            )
+        if res.cpu_exhausted:
+            if ops:  # на меньших размерах считалось, а тут исчерпал бюджет → слишком медленно
                 return OptExecResult(
                     score=protocol.o_exec_scoring().score_for(99.0),
                     growth=None,
@@ -110,20 +149,26 @@ def score_o_exec(
                     ops=ops,
                     sizes=sizes,
                     entry_point=entry,
-                    note=f"таймаут на размере {n} — слишком медленно",
+                    note=f"исчерпан бюджет процессорного времени на размере {n} — слишком медленно",
                 )
             return OptExecResult(
                 score=None,
                 p_opt=perf.p_opt,
                 entry_point=entry,
-                note=f"таймаут уже на минимальном размере {n}",
+                note=f"бюджет процессорного времени исчерпан уже на размере {n}",
             )
         if OK_MARKER not in res.stdout or not stat.exists():
+            raw = (res.stderr or res.stdout)[-400:].strip()
+            line, message = _locate(raw, candidate_lines)
+            where = f"строка {line} кода модели" if line else "место не определилось"
             return OptExecResult(
                 score=None,
                 p_opt=perf.p_opt,
                 entry_point=entry,
-                note=f"не исполнился на размере {n}: {(res.stderr or res.stdout)[-200:].strip()}",
+                fail_size=n,
+                fail_line=line,
+                fail_message=message,
+                note=f"не исполнился на размере {n}: {where} · {message}",
             )
         ops.append(_count_ops(stat, candidate_lines))
         sizes.append(n)

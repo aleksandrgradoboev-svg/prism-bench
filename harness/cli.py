@@ -314,6 +314,146 @@ def cmd_check(args: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
+def cmd_artifacts(args: argparse.Namespace) -> int:
+    """Развернуть запись оценок обратно в сырьё прогона (логи 1С как они были).
+
+    Зачем команда. Раньше в записи лежали только хвосты логов, и любой ручной разбор
+    («почему тут ноль?») требовал нового прогона 1С: минуты на запись, часы на выборку.
+    Сырьё и так сохраняется хранилищем замеров, не хватало ссылки — теперь она в
+    detail.M.run_key, а команда по ней достаёт артефакты.
+    """
+    import json
+
+    from harness.execute import measure_cache
+    from harness.orchestrate import newest_auto
+
+    if getattr(args, "export", False):
+        return _export_artifacts()
+    if not args.task or not args.model:
+        console.print("[red]укажите задачу и модель (или --export для выгрузки всего сырья)[/]")
+        return 2
+
+    path = Path(args.auto) if args.auto else newest_auto(args.task[:1].upper())
+    if path is None or not Path(path).exists():
+        console.print("[red]нет файла оценок[/]")
+        return 2
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    found = [
+        (g, r)
+        for g in data.get("tasks", [])
+        if g["task_id"].upper() == args.task.upper()
+        for r in g["runs"]
+        if args.model.lower() in g["model_name"].lower()
+    ]
+    if not found:
+        console.print(f"[red]запись {args.task} · {args.model} не найдена в {path}[/]")
+        return 2
+    group, run = found[0]
+    key = ((run.get("detail") or {}).get("M") or {}).get("run_key") or ""
+    console.print(f"[bold]{group['task_id']} · {group['model_name']}[/]  оси {run.get('scores')}")
+    if not key:
+        console.print(
+            "[yellow]у записи нет ссылки на сырьё (посчитана до того, как её стали "
+            "сохранять) — пересчитайте запись, чтобы ссылка появилась[/]"
+        )
+        return 1
+    raw = measure_cache.get(key) or measure_cache.bundle_get(key)
+    if raw is None:
+        console.print(
+            f"[yellow]сырьё по ключу {key[:12]}… не найдено ни в хранилище замеров, "
+            f"ни в выгрузке {measure_cache.BUNDLE.name} — пересчитайте запись[/]"
+        )
+        return 1
+    if args.out:
+        out = Path(args.out)
+        out.mkdir(parents=True, exist_ok=True)
+        for name, field in (
+            ("check.log", "check"),
+            ("result.txt", "result"),
+            ("load.log", "load"),
+        ):
+            (out / name).write_text(raw.get(field) or "", encoding="utf-8")
+        console.print(f"→ {out}/ (check.log, result.txt, load.log)")
+        return 0
+    for title, field in (("компиляция (check.log)", "check"), ("тесты (result.txt)", "result")):
+        body = (raw.get(field) or "").strip()
+        console.print(f"\n[bold]{title}[/]")
+        console.print(body[:4000] or "[dim](пусто)[/]")
+    console.print(
+        f"\n[dim]обращение к данным: {raw.get('db')}; "
+        f"коды завершения: check={raw.get('check_rc', '').strip()} "
+        f"enterprise={raw.get('ent_rc', '').strip()}[/]"
+    )
+    return 0
+
+
+def _export_artifacts() -> int:
+    """Собрать в репозиторий сырьё всех опубликованных оценок.
+
+    Кэш замеров вне git, поэтому клонировавший репозиторий видел балл, но не мог проверить,
+    откуда он взялся: логи 1С остались на машине, где шёл прогон. Выгрузка берёт только те
+    прогоны, на которые ссылаются сами записи, и это доли процента кэша.
+    """
+    import json
+
+    from harness.execute import measure_cache
+    from harness.loaders import PRISM
+
+    keys: set[str] = set()
+    autos = sorted((PRISM / "results" / "auto").glob("experiment_*_auto_l1.json"))
+    for path in autos:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        for group in data.get("tasks", []):
+            for run in group.get("runs", []):
+                k = ((run.get("detail") or {}).get("M") or {}).get("run_key")
+                if k:
+                    keys.add(k)
+
+    items: dict[str, dict] = {}
+    missing = 0
+    for k in sorted(keys):
+        raw = measure_cache.get(k) or measure_cache.bundle_get(k)
+        if raw is None:
+            missing += 1
+            continue
+        items[k] = raw
+    written = measure_cache.bundle_write(items)
+    size = measure_cache.BUNDLE.stat().st_size / 1e6
+    console.print(f"→ {measure_cache.BUNDLE.relative_to(PRISM)}: {written} прогонов, {size:.1f} МБ")
+    if missing:
+        console.print(
+            f"[yellow]{missing} записей ссылаются на сырьё, которого нет ни в кэше, "
+            f"ни в прежней выгрузке — их разбор потребует пересчёта[/]"
+        )
+    return 1 if missing else 0
+
+
+def cmd_audit(args: argparse.Namespace) -> int:
+    from harness import audit
+
+    sections, ok = audit.run_audit(
+        category=args.category,
+        experiment=Path(args.experiment) if args.experiment else None,
+        auto=Path(args.auto) if args.auto else None,
+        baseline=Path(args.baseline) if args.baseline else None,
+    )
+    brand_title("аудит корпуса результатов")
+    print_status_sections(sections)
+    if args.out:
+        out = Path(args.out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(audit.to_markdown(sections), encoding="utf-8")
+        console.print(f"  подробный отчёт: {out}\n", style="dim", highlight=False)
+    fails = sum(st == "fail" for s in sections for st, _ in s["items"])
+    warns = sum(st == "warn" for s in sections for st, _ in s["items"])
+    warn_tail = f"   [yellow]внимание: {warns}[/yellow]" if warns else ""
+    if ok:
+        console.print(f"  [dim]итог[/dim]   [green]● корпус без нарушений[/green]{warn_tail}\n")
+    else:
+        console.print(f"  [dim]итог[/dim]   [red]● нарушений: {fails}[/red]{warn_tail}\n")
+    return 0 if ok else 1
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
     from harness import preflight
 
@@ -465,6 +605,7 @@ def print_quickstart() -> None:
         ("сгенерировать код моделями", "prism generate --category A"),
         ("пересчитать оценку L1", "prism score"),
         ("посмотреть результаты", "prism leaderboard"),
+        ("проверить здоровье корпуса", "prism audit"),
         ("поделиться результатом", "prism submit"),
     ]
     for desc, cmd in steps:
@@ -678,6 +819,58 @@ def build_parser() -> argparse.ArgumentParser:
     _add_runtime_flags(ch)
     ch.set_defaults(func=cmd_check)
 
+    ar = sub.add_parser(
+        "artifacts",
+        help="сырьё прогона по записи оценок: логи 1С как они были",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "Примеры:\n"
+            '  prism artifacts B12 "Qwen3.8 27b"          вывести логи в терминал\n'
+            '  prism artifacts B19 "Claude Opus 5" --out /tmp/raw   сохранить файлами'
+        ),
+    )
+    ar.add_argument("task", nargs="?", help="id задачи, напр. B12")
+    ar.add_argument("model", nargs="?", help="имя модели (подстрока, регистр не важен)")
+    ar.add_argument(
+        "--export",
+        action="store_true",
+        help="собрать сырьё всех опубликованных оценок в results/artifacts.jsonl.gz (для репозитория)",
+    )
+    ar.add_argument("--auto", default=None, metavar="PATH", help="файл оценок (по умолч. свежий)")
+    ar.add_argument("--out", default=None, metavar="DIR", help="сохранить файлами в каталог")
+    ar.set_defaults(func=cmd_artifacts)
+
+    ad = sub.add_parser(
+        "audit",
+        help="аудит корпуса результатов: инварианты поверх готовых оценок",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "Чем отличается от check: check проверяет ОПРЕДЕЛЕНИЕ бенчмарка (задачи, эталоны,\n"
+            "контракты), audit — его РЕЗУЛЬТАТЫ (связку рулона с оценками, согласованность осей,\n"
+            "условия прогона, дрейф). Аудит ничего не правит.\n\n"
+            "Примеры:\n"
+            "  prism audit                      оба прогона, сводка в терминал\n"
+            "  prism audit --category B         только платформенные задачи\n"
+            "  prism audit --out audit.md       плюс подробный отчёт со списками записей\n"
+            "  prism audit --baseline results/auto/snapshots/<дата>_before_hygiene\n"
+            "                                   сверить с базовой линией (что изменилось и где)"
+        ),
+    )
+    ad.add_argument("--category", default=None, choices=["A", "B"], help="только эта категория")
+    ad.add_argument(
+        "--experiment", default=None, metavar="PATH", help="рулон генерации (по умолчанию свежий)"
+    )
+    ad.add_argument(
+        "--auto", default=None, metavar="PATH", help="файл оценок (по умолчанию свежий)"
+    )
+    ad.add_argument(
+        "--baseline", default=None, metavar="DIR", help="каталог снимка для сверки дрейфа"
+    )
+    ad.add_argument(
+        "--out", default=None, metavar="PATH", help="записать подробный отчёт (markdown)"
+    )
+    ad.set_defaults(func=cmd_audit)
+
     tk = sub.add_parser(
         "tasks", help="показать банк задач (id для --task) и пересобрать tasks/README.md"
     )
@@ -691,8 +884,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="регенерировать таблицы лидерборда и бейджи в README/leaderboard/status из оценок L1",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
-            "Подменяет регионы между <!-- prism:KEY --> в README.md, docs/leaderboard.md\n"
-            "и docs/status.md данными из results/auto/*_auto_l1.json. Запускать после prism score."
+            "Подменяет регионы между <!-- prism:KEY --> в README.md и docs/leaderboard.md\n"
+            "данными из results/auto/*_auto_l1.json. Запускать после prism score."
         ),
     )
     dc.set_defaults(func=cmd_docs)
