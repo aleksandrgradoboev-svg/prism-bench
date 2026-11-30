@@ -105,6 +105,20 @@ def _budget(timeout: int) -> dict:
     return {"timeout": timeout}
 
 
+def _on_wall_timeout() -> ExecResult:
+    """Что значит срабатывание сторожа по часам — по платформе.
+
+    POSIX (вендор): бюджет кандидата — процессорное время, сторож по часам стоит впятеро выше и
+    ловит только зависшее окружение → «не измерено» (timed_out). Windows (НАША правка): сторож по
+    часам и ЕСТЬ бюджет кандидата (лимита CPU нет, см. `_budget`), поэтому его срабатывание — вина
+    кода (cpu_exhausted), иначе вечный цикл на Windows уходил бы в «ось не измерена» вместо нуля.
+    Под нагрузкой машины это строже POSIX — та же цена, что у форка до вливания вендора.
+    """
+    if os.name == "posix":
+        return ExecResult(timed_out=True)
+    return ExecResult(cpu_exhausted=True)
+
+
 def _with_cpu_flag(proc) -> ExecResult:
     """Результат процесса с признаком «исчерпан процессорный бюджет».
 
@@ -144,11 +158,15 @@ class LocalRunner(BaseModel):
 
     @property
     def tag(self) -> str:
-        """Метка версии инструмента для ключа кэша: путь и размер бинаря oscript."""
+        """Метка версии инструмента для ключа кэша: путь и размер бинаря oscript.
+
+        НАША правка: + платформа — бюджет на POSIX (CPU) и Windows (часы) разный по природе
+        (`_budget`), и вердикт одной не должен подаваться за вердикт другой при экспорте кэша.
+        """
         try:
-            return f"local:{OSCRIPT}:{OSCRIPT.stat().st_size}"
+            return f"local:{os.name}:{OSCRIPT}:{OSCRIPT.stat().st_size}"
         except OSError:
-            return "local:?"
+            return f"local:{os.name}:?"
 
     def available(self) -> bool:
         return OSCRIPT.exists()
@@ -166,7 +184,7 @@ class LocalRunner(BaseModel):
                 [str(OSCRIPT), str(script)], capture_output=True, **_budget(timeout)
             )
         except subprocess.TimeoutExpired:
-            return ExecResult(timed_out=True)  # сторож по часам: свойство машины, не кэшируем
+            return _on_wall_timeout()  # зависит от нагрузки машины — не кэшируем
         res = _with_cpu_flag(proc)
         if k:
             measure_cache.put(k, res.model_dump())
@@ -183,7 +201,7 @@ class LocalRunner(BaseModel):
                 [str(OSCRIPT), "-check", str(script)], capture_output=True, **_budget(timeout)
             )
         except subprocess.TimeoutExpired:
-            return ExecResult(timed_out=True)
+            return _on_wall_timeout()
         res = _with_cpu_flag(proc)
         if k:
             measure_cache.put(k, res.model_dump())
@@ -206,7 +224,7 @@ class LocalRunner(BaseModel):
                 **_budget(timeout),
             )
         except subprocess.TimeoutExpired:
-            return ExecResult(timed_out=True)
+            return _on_wall_timeout()
         res = _with_cpu_flag(proc)
         if k:
             measure_cache.put(k, {**res.model_dump(), "_stat": _read_text(stat_path)})

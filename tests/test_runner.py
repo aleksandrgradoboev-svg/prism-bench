@@ -110,6 +110,10 @@ def test_docker_no_network(tmp_path):
 # ── бюджет процессорного времени против сторожа по часам ─────────────────────
 
 
+@pytest.mark.skipif(
+    os.name != "posix",
+    reason="на Windows нет учёта CPU: зависание неотличимо от исчерпания бюджета (бюджет CPU — этап 2)",
+)
 def test_cpu_exhausted_is_told_apart_from_a_stalled_machine(tmp_path, monkeypatch):
     """Два разных исхода: кандидат сжёг бюджет (вина кода) и окружение зависло (не измерено).
 
@@ -174,3 +178,21 @@ def test_windows_budget_is_wall_clock_without_preexec(tmp_path, monkeypatch):
     assert seen["timeout"] == 11
     assert "preexec_fn" not in seen
     assert "text" not in seen  # вывод раскодирует _decode: OneScript под Windows пишет не в UTF-8
+
+
+@pytest.mark.skipif(os.name == "posix", reason="ветка Windows (НАША правка)")
+def test_windows_wall_timeout_is_candidate_fault(tmp_path, monkeypatch):
+    """На Windows сторож по часам и есть бюджет: срабатывание — вина кода (0), а не «не измерено».
+
+    Иначе вечный цикл кандидата уходил бы в «ось не измерена» (score/meaning.py) вместо нуля.
+    """
+    import subprocess as sp
+
+    def boom(cmd, **kw):
+        raise sp.TimeoutExpired(cmd, kw.get("timeout"))
+
+    monkeypatch.setattr(sp, "run", boom)
+    script = tmp_path / "loop.os"
+    script.write_text("Пока Истина Цикл КонецЦикла;", encoding="utf-8")
+    res = LocalRunner().run_os(script, timeout=2)
+    assert res.cpu_exhausted and not res.timed_out
