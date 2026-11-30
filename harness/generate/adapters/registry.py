@@ -79,6 +79,7 @@ def build_adapter(
     endpoint: str | None = None,
     reasoning_effort: str | None = None,
     api_key_env: str | None = None,
+    extra_body: dict | None = None,
     env: dict | None = None,
     transport: Transport | None = None,
     timeout: int = 120,
@@ -101,8 +102,13 @@ def build_adapter(
     # PRISM_PROXY_* строим транспорт с прокси, без него — None (адаптер берёт default_transport)
     if transport is None:
         proxy = env.get(_PROXY_ENV.get(adapter_name, ""))
-        if proxy:
-            transport = RequestsTransport(proxy=proxy)
+        # НАША правка: PRISM_CA_BUNDLE — PEM внутреннего CA площадки (requests не видит
+        # системное хранилище Windows). Заданный, но отсутствующий файл — ошибка сразу.
+        ca = env.get("PRISM_CA_BUNDLE") or os.environ.get("PRISM_CA_BUNDLE")
+        if ca and not os.path.isfile(ca):
+            raise AdapterConfigError(f"PRISM_CA_BUNDLE: файла нет — {ca}")
+        if proxy or ca:
+            transport = RequestsTransport(verify=ca or True, proxy=proxy)
 
     if adapter_name == "openrouter":
         return OpenAICompatAdapter(
@@ -131,6 +137,7 @@ def build_adapter(
         return OpenAICompatAdapter(
             base_url=endpoint,
             api_key=api_key,
+            extra_body=extra_body,
             transport=transport,
             timeout=timeout,
             reasoning_effort=reasoning_effort,

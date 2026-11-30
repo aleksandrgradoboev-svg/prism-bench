@@ -420,6 +420,9 @@ class ModelAccess(BaseModel):
     # (prism check требует уникальности), поэтому одна модель через два канала получает разные id
     # ("glm-5.3" у AITUNNEL, "glm-5.3@litellm" у шлюза площадки), а в API уходит одно имя.
     model: str | None = None
+    # НАША правка: дополнительные поля тела запроса канала (openai_compat), напр. обход кэша
+    # шлюза: {"cache": {"no-cache": true}} — иначе повторы одной задачи отдаются из кэша.
+    extra_body: dict | None = None
 
 
 class ModelEntry(BaseModel):

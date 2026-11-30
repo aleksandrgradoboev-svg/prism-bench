@@ -933,8 +933,10 @@ models:
 # Адрес и ключ — из окружения/.env (LITELLM_BASE_URL, LITELLM_API_KEY), не из каталога: инструмент
 # разворачивается где угодно. id каталога с суффиксом @litellm — ключ скоринга уникален (те же модели
 # у вендора идут через AITUNNEL под id glm-5.3*), а в API уходит access.model.
-# Возможности — как у вендорских записей glm53 / glm53_flash: развёртывание за шлюзом может
-# отличаться окном контекста — сверить по /model/info шлюза при подключении.
+# Возможности — как у вендорских записей glm53 / glm53_flash. Окно контекста шлюз в /model/info
+# НЕ отдаёт (проба 30.11.2026: поля пусты) — значение вендора, не подтверждено замером.
+# Шлюз КЭШИРУЕТ одинаковые запросы (проба 30.11: тот же id и x-litellm-cache-key) — повторы
+# для оценки шума были бы копиями; extra_body отключает кэш на запрос (новый id, ответы разные).
   glm53_flash_litellm:
     id: "glm-5.3-flash@litellm"
     name: "GLM 5.3 Flash (шлюз площадки)"
@@ -946,6 +948,7 @@ models:
       endpoint: "env:LITELLM_BASE_URL"
       api_key_env: LITELLM_API_KEY
       model: "glm-5.3-flash"
+      extra_body: { cache: { no-cache: true } }  # шлюз кэширует одинаковые запросы (проба 30.11)
     capabilities:
       context_window: 1048576
       supports_seed: false
@@ -962,6 +965,7 @@ models:
       endpoint: "env:LITELLM_BASE_URL"
       api_key_env: LITELLM_API_KEY
       model: "glm-5.3"
+      extra_body: { cache: { no-cache: true } }  # шлюз кэширует одинаковые запросы (проба 30.11)
     capabilities:
       context_window: 1048576
       supports_seed: false

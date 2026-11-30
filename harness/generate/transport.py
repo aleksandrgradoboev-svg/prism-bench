@@ -43,7 +43,9 @@ class RequestsTransport:
     (отечественный для Yandex/GigaChat, зарубежный для OpenRouter).
     """
 
-    def __init__(self, verify: bool = True, proxy: str | None = None):
+    # verify: bool или ПУТЬ к PEM доверенных корней (НАША правка: внутренний CA площадки —
+    # requests проверяет по certifi, системное хранилище Windows ему не видно)
+    def __init__(self, verify: bool | str = True, proxy: str | None = None):
         self.verify = verify
         self.proxies = {"http": proxy, "https": proxy} if proxy else None
 

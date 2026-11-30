@@ -56,6 +56,7 @@ def _default_factory(model_key: str, entry: ModelEntry) -> Adapter:
         endpoint=entry.access.endpoint,
         reasoning_effort=entry.access.reasoning_effort,
         api_key_env=entry.access.api_key_env,  # НАША правка: свой ключ канала
+        extra_body=entry.access.extra_body,  # НАША правка: поля запроса канала
     )
 
 

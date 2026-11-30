@@ -73,3 +73,54 @@ def test_catalog_gateway_entries_send_vendor_model_names():
     assert gen.models["glm53_litellm"].api_id == "glm-5.3"
     assert gen.models["glm53_flash_litellm"].api_id == "glm-5.3-flash"
     assert gen.models["glm53_litellm"].access.endpoint == "env:LITELLM_BASE_URL"
+
+
+class _FakeTransport:
+    def __init__(self):
+        self.sent: dict = {}
+
+    def request(self, method, url, *, headers, json=None, data=None, timeout=120):
+        from harness.generate.transport import HttpResponse
+
+        self.sent = json or {}
+        return HttpResponse(
+            status_code=200, body={"choices": [{"message": {"content": "ok"}}], "usage": {}}
+        )
+
+
+def test_extra_body_goes_into_request_without_overriding_own_fields():
+    t = _FakeTransport()
+    a = build_adapter(
+        "openai_compat",
+        endpoint="https://x/v1",
+        extra_body={"cache": {"no-cache": True}, "model": "подмена"},
+        env={},
+        transport=t,
+    )
+    a.chat("glm-5.3", [], temperature=0.1, max_tokens=10)
+    assert t.sent["cache"] == {"no-cache": True}
+    assert t.sent["model"] == "glm-5.3"  # своё поле адаптера не перекрыто
+
+
+def test_catalog_gateway_entries_bypass_cache():
+    gen = load_generation()
+    for key in ("glm53_litellm", "glm53_flash_litellm"):
+        assert gen.models[key].access.extra_body == {"cache": {"no-cache": True}}
+
+
+def test_ca_bundle_from_env_reaches_transport(tmp_path):
+    from harness.generate.transport import RequestsTransport
+
+    pem = tmp_path / "ca.pem"
+    pem.write_text("-----BEGIN CERTIFICATE-----\n", encoding="ascii")
+    a = build_adapter("openai_compat", endpoint="https://x/v1", env={"PRISM_CA_BUNDLE": str(pem)})
+    assert isinstance(a.transport, RequestsTransport) and a.transport.verify == str(pem)
+
+
+def test_missing_ca_bundle_file_is_an_early_error(tmp_path):
+    with pytest.raises(AdapterConfigError, match="PRISM_CA_BUNDLE"):
+        build_adapter(
+            "openai_compat",
+            endpoint="https://x/v1",
+            env={"PRISM_CA_BUNDLE": str(tmp_path / "нет.pem")},
+        )

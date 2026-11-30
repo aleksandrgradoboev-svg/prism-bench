@@ -69,11 +69,16 @@ class OpenAICompatAdapter(Adapter):
         timeout: int = 120,
         extra_headers: dict | None = None,
         reasoning_effort: str | None = None,
+        extra_body: dict | None = None,
     ):
         super().__init__(transport, timeout)
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.extra_headers = extra_headers or {}
+        # НАША правка: дополнительные поля тела запроса КАНАЛА (access.extra_body), напр.
+        # обход кэша шлюза LiteLLM {"cache": {"no-cache": true}}. Поля, которые формирует сам
+        # адаптер (model, messages, temperature…), ими не перекрываются.
+        self.extra_body = dict(extra_body or {})
         # уровень рассуждений (none|low|medium|high|xhigh|max) — ручка КАНАЛА, не факт о модели:
         # у одного SKU провайдера бывает несколько режимов. None → поле в тело не попадает,
         # запрос прежних моделей не меняется.
@@ -106,6 +111,8 @@ class OpenAICompatAdapter(Adapter):
         if tools:
             body["tools"] = tools
             body["tool_choice"] = tool_choice
+        for k, v in self.extra_body.items():  # НАША правка: поля канала, без перекрытия своих
+            body.setdefault(k, v)
 
         resp, elapsed, err = self._send(
             "POST", f"{self.base_url}/chat/completions", headers=headers, json=body
