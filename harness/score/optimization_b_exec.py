@@ -46,6 +46,18 @@ def score_o_b_exec(
     entry_patterns: list[str],
 ) -> OptBExecResult:
     """Прогнать кандидата на лесенке perf.sizes (размер базы), оценить класс роста обращений к СУБД."""
+    # НАША правка: замер O-исп(B) сидит на техжурнале В КОНТЕЙНЕРЕ (logcfg.xml в
+    # /opt/1cv8t/conf читает только тот процесс). На хосте logcfg подхватили бы ВСЕ
+    # процессы 1С машины, включая живые базы, — на локальном раннере ось честно не
+    # измерена, а не сломана. Отдельная реализация — задача prism-own-tools.
+    from harness.execute.onec import local_runner
+
+    if local_runner.enabled():
+        return OptBExecResult(
+            score=None,
+            note="O-исп(B): на локальном раннере не меряется (техжурнал = докер-специфика)",
+        )
+
     if not isinstance(perf, dict):
         perf = perf.model_dump()  # TaskPerf (из конвейера) → dict
     sizes = list(perf.get("sizes") or [])

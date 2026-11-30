@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -234,8 +235,14 @@ def cmd_tasks(args: argparse.Namespace) -> int:
     path = catalog.write()
     tasks = load_tasks()
     brand_title("банк задач")
-    for cat, title in (("A", "алгоритмика"), ("B", "платформа")):
-        rows = sorted((t for t in tasks if t.category == cat), key=lambda t: int(t.id[1:]))
+
+    # НАША правка: категория T в списке; сортировка по числу в id (T-половины «T01.minus»)
+    def _order(t):
+        m = re.match(r"[A-Z]+(\d+)(.*)", t.id)
+        return (int(m.group(1)), m.group(2)) if m else (0, t.id)
+
+    for cat, title in (("A", "алгоритмика"), ("B", "платформа"), ("T", "правдивость (НАША)")):
+        rows = sorted((t for t in tasks if t.category == cat), key=_order)
         if not rows:
             continue
         console.print(f"  [dim]категория {cat} · {title} · {len(rows)}[/dim]", highlight=False)
@@ -248,9 +255,10 @@ def cmd_tasks(args: argparse.Namespace) -> int:
         console.print(grid)
         console.print()
     a = sum(t.category == "A" for t in tasks)
+    b = sum(t.category == "B" for t in tasks)
     console.print(
         f"  [dim]→ {path.relative_to(path.parents[1])} пересобран · "
-        f"всего {len(tasks)} (A: {a}, B: {len(tasks) - a})[/dim]\n",
+        f"всего {len(tasks)} (A: {a}, B: {b}, T: {len(tasks) - a - b})[/dim]\n",
         highlight=False,
     )
     return 0
@@ -639,7 +647,12 @@ def build_parser() -> argparse.ArgumentParser:
             "  prism generate --category B --tasks B1 B2 --max-cost 5"
         ),
     )
-    ge.add_argument("--category", required=True, choices=["A", "B"], help="категория задач")
+    ge.add_argument(
+        "--category",
+        required=True,
+        choices=["A", "B", "T"],
+        help="категория задач (T — НАША: правдивость)",
+    )
     ge.add_argument("--edition", default="core", help="издание из editions/ (по умолчанию core)")
     ge.add_argument("--models", nargs="*", default=None, help="ключи моделей (по умолчанию все)")
     ge.add_argument(
@@ -795,7 +808,7 @@ def build_parser() -> argparse.ArgumentParser:
     ch.add_argument(
         "--category",
         default=None,
-        choices=["A", "B"],
+        choices=["A", "B", "T"],
         help="экспресс: прогнать эталоны только этой категории",
     )
     _add_runtime_flags(ch)

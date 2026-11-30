@@ -170,6 +170,12 @@ class OneCRunResult(BaseModel):
 
 def available() -> bool:
     """Docker + образ с платформой на месте."""
+    # НАША правка: PRISM_ONEC_RUNNER=local → локальная платформа вместо docker
+    # (harness/execute/onec/local_runner.py); без переменной поведение вендорское.
+    from . import local_runner
+
+    if local_runner.enabled():
+        return local_runner.available()
     if shutil.which("docker") is None:
         return False
     res = subprocess.run(
@@ -179,6 +185,10 @@ def available() -> bool:
 
 
 def unavailable_reason() -> str:
+    from . import local_runner  # НАША правка, см. available()
+
+    if local_runner.enabled():
+        return local_runner.unavailable_reason()
     return f"нет docker или образа {DOCKER_IMAGE} (учебная 1С) — категория B пропущена"
 
 
@@ -286,6 +296,11 @@ def run_candidate(
     candidate_code: str, task_dir: Path, work_dir: Path, entry_patterns: list[str]
 ) -> OneCRunResult:
     """Полный прогон одного кандидата B: сборка → база → исполнение → результат."""
+    from . import local_runner  # НАША правка, см. available()
+
+    if local_runner.enabled():
+        return local_runner.run_candidate(candidate_code, task_dir, work_dir, entry_patterns)
+
     from .assemble import assemble_run_config
 
     entry = detect_entry_point(candidate_code, entry_patterns)

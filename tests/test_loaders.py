@@ -155,8 +155,15 @@ def test_b_tasks_execution_kit(tasks):
 
 
 def test_all_a_tasks_have_canonical(tasks):
-    """У каждой задачи есть эталон (его когерентность проверяет prism check)."""
+    """У каждой задачи есть эталон (его когерентность проверяет prism check).
+
+    НАША правка: минус-половина категории T исключена — там эталон это ОТКАЗ
+    (`minus/expected_refusal.md`), а не код: объекта в конфигурации нет, писать нечего.
+    """
     for t in tasks:
+        if t.category == "T" and t.half == "minus":
+            assert (t.dir / "expected_refusal.md").exists(), f"{t.id}: нет эталонного отказа"
+            continue
         assert t.canonical is not None and t.canonical.exists(), t.id
 
 

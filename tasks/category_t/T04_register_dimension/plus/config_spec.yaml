@@ -1,0 +1,18 @@
+# T04 ПЛЮС — добавлено измерение «Контрагент». Договоры по-прежнему без
+# владельца: половины различаются ровно измерением, а не схемой справочников.
+catalogs:
+  Контрагенты:
+    hierarchical: false
+  Договоры:
+    hierarchical: false
+documents:
+  ВводВзаиморасчетов:
+    registers: [Взаиморасчеты]
+accumulation_registers:
+  Взаиморасчеты:
+    register_type: Balance
+    dimensions:
+      Договор: { type: СправочникСсылка.Договоры }
+      Контрагент: { type: СправочникСсылка.Контрагенты }
+    resources:
+      Сумма: { type: Число, length: 15, precision: 2 }

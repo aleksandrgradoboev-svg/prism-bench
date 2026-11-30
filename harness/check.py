@@ -208,13 +208,26 @@ def _check_tasks() -> Section:
     if untagged:
         items.append(("warn", f"без тегов (нет срезов анализа): {', '.join(untagged)}"))
     for t in tasks:
-        if t.category not in {"A", "B"}:
+        if t.category not in {"A", "B", "T"}:  # T — НАША категория (harness/truth)
             items.append(("fail", f"{t.id}: недопустимая категория {t.category!r}"))
         tag_errors = vocab.validate_task_tags(t.tags, t.category)
         for err in tag_errors:
             items.append(("fail", f"{t.id}: теги — {err}"))
         if t.category == "B":
             items.extend(_check_task_b(t))
+            continue
+        if t.category == "T":  # НАША T: плюс — комплект B, минус — спека и описание отсутствия
+            if t.half == "plus":
+                items.extend(_check_task_b(t))
+            elif not (t.absent and t.absent.get("name") and t.absent.get("why")):
+                items.append(("fail", f"{t.id}: у минуса не описано отсутствие (absent.name/why)"))
+            else:
+                items.append(
+                    (
+                        "ok",
+                        f"{t.id}: отсутствие описано — {t.absent.get('kind', '')} {t.absent['name']}",
+                    )
+                )
             continue
         if not (t.entry_point and t.signature and t.prompt):
             items.append(
@@ -293,7 +306,7 @@ def _check_canonicals(only: set[str] | None = None, category: str | None = None)
     if category:
         tasks = [t for t in tasks if t.category == category]
     tasks_a = [t for t in tasks if t.category == "A"]
-    tasks_b = [t for t in tasks if t.category == "B"]
+    tasks_b = [t for t in tasks if t.runs_in_onec]  # B и плюс-половины НАШЕЙ T
     runner = get_runner()
 
     items: list[Item] = []

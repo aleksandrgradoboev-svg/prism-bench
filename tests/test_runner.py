@@ -6,6 +6,8 @@ Docker-интеграция (skipif без образа) проверяет и �
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from harness.execute.runner import DockerRunner, LocalRunner, get_runner
@@ -58,6 +60,9 @@ def test_local_runs(tmp_path):
 
 @requires_local
 @pytest.mark.slow
+@pytest.mark.skipif(
+    os.name != "posix", reason="лимит CPU есть только на POSIX; на Windows — сторож по часам"
+)
 def test_local_endless_loop_burns_the_cpu_budget(tmp_path):
     """Вечный цикл жжёт процессор — это исчерпание бюджета, то есть вина кода.
 
@@ -105,6 +110,10 @@ def test_docker_no_network(tmp_path):
 # ── бюджет процессорного времени против сторожа по часам ─────────────────────
 
 
+@pytest.mark.skipif(
+    os.name != "posix",
+    reason="на Windows нет учёта CPU: зависание неотличимо от исчерпания бюджета (бюджет CPU — этап 2)",
+)
 def test_cpu_exhausted_is_told_apart_from_a_stalled_machine(tmp_path, monkeypatch):
     """Два разных исхода: кандидат сжёг бюджет (вина кода) и окружение зависло (не измерено).
 
@@ -132,20 +141,58 @@ def test_cpu_exhausted_is_told_apart_from_a_stalled_machine(tmp_path, monkeypatc
     assert stalled.timed_out is True and stalled.cpu_exhausted is False
 
 
-def test_wall_guard_is_far_above_the_cpu_budget(tmp_path, monkeypatch):
-    """Сторож по часам не должен срабатывать раньше бюджета: он против зависаний, не про скорость."""
+def _captured_run_os(tmp_path, monkeypatch, timeout: int) -> dict:
+    """Аргументы, с которыми LocalRunner.run_os зовёт subprocess.run (без запуска oscript)."""
     import subprocess as sp
-
-    from harness.execute.runner import WALL_FACTOR, LocalRunner
 
     seen: dict = {}
 
     def capture(cmd, **kw):
         seen.update(kw)
-        return sp.CompletedProcess(cmd, 0, stdout="", stderr="")
+        return sp.CompletedProcess(cmd, 0, stdout=b"", stderr=b"")
 
     monkeypatch.setattr(sp, "run", capture)
     script = tmp_path / "cand.os"
     script.write_text("Функция Ф() КонецФункции", encoding="utf-8")
-    LocalRunner().run_os(script, timeout=11)
+    LocalRunner().run_os(script, timeout=timeout)
+    return seen
+
+
+@pytest.mark.skipif(os.name != "posix", reason="лимит CPU через preexec_fn есть только на POSIX")
+def test_wall_guard_is_far_above_the_cpu_budget(tmp_path, monkeypatch):
+    """Сторож по часам не должен срабатывать раньше бюджета: он против зависаний, не про скорость."""
+    from harness.execute.runner import WALL_FACTOR
+
+    seen = _captured_run_os(tmp_path, monkeypatch, timeout=11)
     assert seen["timeout"] == 11 * WALL_FACTOR and WALL_FACTOR >= 3
+    assert seen.get("preexec_fn") is not None
+
+
+@pytest.mark.skipif(os.name == "posix", reason="ветка Windows (НАША правка)")
+def test_windows_budget_is_wall_clock_without_preexec(tmp_path, monkeypatch):
+    """На Windows preexec_fn не поддерживается: бюджет — один сторож по часам, без множителя.
+
+    Иначе кандидат получил бы впятеро больше времени и никакого лимита CPU.
+    """
+    seen = _captured_run_os(tmp_path, monkeypatch, timeout=11)
+    assert seen["timeout"] == 11
+    assert "preexec_fn" not in seen
+    assert "text" not in seen  # вывод раскодирует _decode: OneScript под Windows пишет не в UTF-8
+
+
+@pytest.mark.skipif(os.name == "posix", reason="ветка Windows (НАША правка)")
+def test_windows_wall_timeout_is_candidate_fault(tmp_path, monkeypatch):
+    """На Windows сторож по часам и есть бюджет: срабатывание — вина кода (0), а не «не измерено».
+
+    Иначе вечный цикл кандидата уходил бы в «ось не измерена» (score/meaning.py) вместо нуля.
+    """
+    import subprocess as sp
+
+    def boom(cmd, **kw):
+        raise sp.TimeoutExpired(cmd, kw.get("timeout"))
+
+    monkeypatch.setattr(sp, "run", boom)
+    script = tmp_path / "loop.os"
+    script.write_text("Пока Истина Цикл КонецЦикла;", encoding="utf-8")
+    res = LocalRunner().run_os(script, timeout=2)
+    assert res.cpu_exhausted and not res.timed_out

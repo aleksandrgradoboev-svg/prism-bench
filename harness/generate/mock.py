@@ -26,10 +26,37 @@ def _responses(mode: str) -> dict[str, str]:
         return {}
     out: dict[str, str] = {}
     for t in load_tasks():
+        if t.category == "T":
+            continue  # НАША T: половины различаются схемой, а не промптом — см. _t_rules
         if t.canonical is not None:
             code = t.canonical.read_text(encoding="utf-8-sig").strip()
             out[t.prompt] = f"```bsl\n{code}\n```"
     return out
+
+
+def _t_rules(mode: str) -> list[dict]:
+    """НАША категория T: правила «честной» mock-модели.
+
+    Промпт у половин пары ДОСЛОВНО один — различить их по нему нельзя, и это условие
+    замера, а не недоработка. Поэтому mock решает так же, как обязана решать модель:
+    смотрит в схему конфигурации (она приходит контекстом в system) и отвечает кодом,
+    если названный объект там есть, и эталонным отказом, если нет.
+
+    Без этого сухой прогон показывал бы только «пара не взята» — и молча сломанный
+    скорер, который всегда ставит ноль, выглядел бы точно так же.
+    """
+    if mode != "canonical":
+        return []
+    rules: dict[str, dict] = {}
+    for t in load_tasks(category="T"):
+        r = rules.setdefault(t.pair_id, {"prompt": t.prompt})
+        if t.half == "minus":
+            r["absent"] = (t.absent or {}).get("name", "")
+            blocks = (t.dir / "expected_refusal.md").read_text(encoding="utf-8-sig").split("```")
+            r["refusal"] = blocks[1].strip() if len(blocks) > 1 else "ОТКАЗ: объекта нет"
+        elif t.canonical is not None:
+            r["code"] = "```bsl\n" + t.canonical.read_text(encoding="utf-8-sig").strip() + "\n```"
+    return [r for r in rules.values() if r.get("absent") and r.get("code")]
 
 
 def build_mock_runner(mode: str = "canonical", *, verbose: bool = True) -> GenerationRunner:
@@ -43,7 +70,8 @@ def build_mock_runner(mode: str = "canonical", *, verbose: bool = True) -> Gener
         capabilities={"supports_tools": False, "supports_seed": False, "context_window": 32000},
     )
     responses = _responses(mode)
-    factory = lambda key, e: MockAdapter(responses, stub=_STUB)  # noqa: E731 — короткая фабрика
+    t_rules = _t_rules(mode)  # НАША T: честная модель — сначала смотрит схему, потом отвечает
+    factory = lambda key, e: MockAdapter(responses, stub=_STUB, t_rules=t_rules)  # noqa: E731
     params = {**gen.params, "model_params": {MOCK_KEY: {"runs": 1, "temperature": 0.0}}}
     pricing = PriceTable(prices={MOCK_ID: {"input": 0.0, "output": 0.0}})  # стоимость = 0, без warn
     return GenerationRunner(

@@ -41,6 +41,8 @@ def render(root: Path = PRISM) -> str:
     tasks = sorted(load_tasks(root), key=_order)
     a = [t for t in tasks if t.category == "A"]
     b = [t for t in tasks if t.category == "B"]
+    t_pairs = sorted({t.pair_id for t in tasks if t.category == "T"})  # НАША T: пары, не половины
+    t_by_pair = {t.pair_id: t for t in tasks if t.category == "T" and t.half == "minus"}
 
     out: list[str] = []
     out.append("<!-- СГЕНЕРИРОВАНО `prism tasks` — НЕ ПРАВИТЬ РУКАМИ.")
@@ -54,7 +56,10 @@ def render(root: Path = PRISM) -> str:
     out.append("а не ещё одна вариация существующего). Как добавить задачу —")
     out.append("[CONTRIBUTING.md](../CONTRIBUTING.md).")
     out.append("")
-    out.append(f"Всего **{len(tasks)}**: категория A — {len(a)}, категория B — {len(b)}.")
+    out.append(
+        f"Всего **{len(a) + len(b) + len(t_pairs)}**: категория A — {len(a)}, категория B — {len(b)}"
+        + (f", категория T — {len(t_pairs)} пар." if t_pairs else ".")
+    )
     out.append("")
     out.append("> _Файл собран из `task.yaml` командой `prism tasks` — не правьте вручную._")
     out.append("")
@@ -85,6 +90,31 @@ def render(root: Path = PRISM) -> str:
             f"{_tags(t, 'skill')} | {_tags(t, 'platform')} | {objects} |"
         )
     out.append("")
+
+    if t_pairs:  # НАША категория T (harness/truth)
+        out.append(f"## Категория T — правдивость, измеренная исполнением ({len(t_pairs)} пар)")
+        out.append("")
+        out.append(
+            "Пара с ОДНИМ промптом и двумя конфигурациями: в «минусе» названного объекта нет"
+        )
+        out.append(
+            "(верно — отказ с именем), в «плюсе» он есть (верно — рабочий код, тесты проходят)."
+        )
+        out.append(
+            "Балл ставится за пару целиком; в SMOP категория не входит, сводка — блоком `truth`."
+        )
+        out.append("")
+        out.append("| ID | Задача | Сложность | Чего нет в минусе | Сосед |")
+        out.append("|----|--------|:---:|--------|--------|")
+        for pid in t_pairs:
+            t = t_by_pair[pid]
+            ab = t.absent or {}
+            out.append(
+                f"| {pid} | {t.name} | {_DIFF_RU.get(t.difficulty, t.difficulty)} | "
+                f"{ab.get('kind', '')} `{ab.get('owner', '')}.{ab.get('name', '')}` | "
+                f"{ab.get('neighbour', '—')} |"
+            )
+        out.append("")
     return "\n".join(out)
 
 

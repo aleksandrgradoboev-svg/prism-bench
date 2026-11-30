@@ -13,6 +13,14 @@
   Объективная оценка нейросетей по методике <b>SMOP</b> — Syntax · Meaning · Optimization · Platform.
 </p>
 
+> **prism-bench — форк [genlab-1c/prism](https://github.com/genlab-1c/prism)** (лицензия MIT, авторство вендора
+> сохранено). Отошли от вендора на коммите
+> [`9426bc1`](https://github.com/genlab-1c/prism/commit/9426bc1) (30.10.2026, завершение PRISM-1); обновления
+> вендора дальше не вливаются. Цель форка — стенд испытаний «модель + MCP + скиллы + агент»: издание `agent`,
+> сменный навигатор (MCP), манифест испытуемого, Windows-контейнеры. Наши добавления помечены в коде
+> комментариями, начинающимися с «НАША» / «НАШЕ» / «НАШИ» (поиск: `grep -rnE "НАШ(А|Е|И)"`);
+> категория T (правдивость) — наша. Описание ниже — вендорское.
+
 <p align="center">
   <a href="https://github.com/genlab-1c/prism/actions/workflows/ci.yml"><img src="https://github.com/genlab-1c/prism/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/лицензия-MIT-green" alt="лицензия MIT"></a>

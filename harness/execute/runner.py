@@ -25,7 +25,9 @@ from pydantic import BaseModel
 from harness.execute import measure_cache
 from harness.loaders import PRISM
 
-OSCRIPT = PRISM / "tools" / "onescript" / "bin" / "oscript"
+# НАША ПРАВКА (13.08.2026): на Windows исполняемый файл называется oscript.exe.
+# В upstream путь зашит по-линуксовому и local-раннер на Windows не находит движок.
+OSCRIPT = PRISM / "tools" / "onescript" / "bin" / ("oscript.exe" if os.name == "nt" else "oscript")
 DOCKER_IMAGE = "prism-onescript:2.0.1"
 TIMEOUT_S = 15  # бюджет ПРОЦЕССОРНОГО времени (см. cpu_limit_s протокола)
 # Сторож по настенным часам: во столько раз больше процессорного бюджета. Нужен только против
@@ -41,6 +43,26 @@ SIGXCPU_RC = 152  # 128 + 24: дочерний процесс исчерпал �
 
 # Лимиты docker-песочницы
 SANDBOX_OPTS = ["--network=none", "--memory=256m", "--cpus=1", "--pids-limit=128"]
+
+
+# НАША ПРАВКА (14.08.2026): oscript на Windows пишет вывод СМЕШАННО — обычный вывод
+# (Сообщить) в UTF-8, а сообщения компилятора и рантайма в OEM-кодировке консоли (cp866).
+# С text=True subprocess декодирует всё одной кодировкой и на сообщении об ошибке падает
+# UnicodeDecodeError внутри потока-читателя: процесс завершается с rc=0/1, а stdout
+# приходит None. Симптом — ValidationError pydantic «stdout: Input should be a valid
+# string», и только на тех кандидатах, чей код не скомпилировался.
+# Поэтому читаем БАЙТЫ и декодируем сами, с откатом. Маркеры PRISM_PASS/FAIL/ERR —
+# латиница, они переживают любой откат, так что на баллы правка не влияет.
+# Кандидат в upstream. ЗАТРЁТСЯ ПРИ git pull — восстановить.
+def _decode(raw: bytes | None) -> str:
+    if not raw:
+        return ""
+    for enc in ("utf-8", "cp866", "cp1251"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", errors="replace")
 
 
 class ExecResult(BaseModel):
@@ -68,11 +90,44 @@ def _cpu_limiter(cpu_seconds: int):
     return apply
 
 
+def _budget(timeout: int) -> dict:
+    """Аргументы subprocess.run под бюджет кандидата — по платформе.
+
+    НАША правка (Windows). На POSIX — как у вендора: лимит ПРОЦЕССОРНОГО времени в дочернем
+    процессе (`_cpu_limiter`) и сторож по часам с запасом WALL_FACTOR. На Windows
+    `preexec_fn` не поддерживается (subprocess падает), а `resource` отсутствует: остаётся
+    прежнее поведение форка — один сторож по часам, без множителя, иначе кандидат получил бы
+    впятеро больше времени и никакого лимита CPU. Лимит CPU под Windows — дело песочницы
+    (контейнер), а не этого раннера.
+    """
+    if os.name == "posix":
+        return {"timeout": timeout * WALL_FACTOR, "preexec_fn": _cpu_limiter(timeout)}
+    return {"timeout": timeout}
+
+
+def _on_wall_timeout() -> ExecResult:
+    """Что значит срабатывание сторожа по часам — по платформе.
+
+    POSIX (вендор): бюджет кандидата — процессорное время, сторож по часам стоит впятеро выше и
+    ловит только зависшее окружение → «не измерено» (timed_out). Windows (НАША правка): сторож по
+    часам и ЕСТЬ бюджет кандидата (лимита CPU нет, см. `_budget`), поэтому его срабатывание — вина
+    кода (cpu_exhausted), иначе вечный цикл на Windows уходил бы в «ось не измерена» вместо нуля.
+    Под нагрузкой машины это строже POSIX — та же цена, что у форка до вливания вендора.
+    """
+    if os.name == "posix":
+        return ExecResult(timed_out=True)
+    return ExecResult(cpu_exhausted=True)
+
+
 def _with_cpu_flag(proc) -> ExecResult:
-    """Результат процесса с признаком «исчерпан процессорный бюджет»."""
+    """Результат процесса с признаком «исчерпан процессорный бюджет».
+
+    Вывод приходит байтами (`text=True` снят намеренно — OneScript под Windows пишет не в
+    UTF-8), поэтому раскодируется `_decode`; строки пропускаются как есть.
+    """
     return ExecResult(
-        stdout=proc.stdout,
-        stderr=proc.stderr,
+        stdout=_decode(proc.stdout) if isinstance(proc.stdout, bytes) else proc.stdout,
+        stderr=_decode(proc.stderr) if isinstance(proc.stderr, bytes) else proc.stderr,
         rc=proc.returncode,
         # docker отдаёт 152 (оболочка сообщила о сигнале), локальный запуск — отрицательный
         # код сигнала: -24 если сигнал дошёл, -9 если среда его пережила до жёсткого лимита
@@ -103,11 +158,15 @@ class LocalRunner(BaseModel):
 
     @property
     def tag(self) -> str:
-        """Метка версии инструмента для ключа кэша: путь и размер бинаря oscript."""
+        """Метка версии инструмента для ключа кэша: путь и размер бинаря oscript.
+
+        НАША правка: + платформа — бюджет на POSIX (CPU) и Windows (часы) разный по природе
+        (`_budget`), и вердикт одной не должен подаваться за вердикт другой при экспорте кэша.
+        """
         try:
-            return f"local:{OSCRIPT}:{OSCRIPT.stat().st_size}"
+            return f"local:{os.name}:{OSCRIPT}:{OSCRIPT.stat().st_size}"
         except OSError:
-            return "local:?"
+            return f"local:{os.name}:?"
 
     def available(self) -> bool:
         return OSCRIPT.exists()
@@ -120,16 +179,12 @@ class LocalRunner(BaseModel):
         hit = measure_cache.get(k) if k else None
         if hit is not None:
             return ExecResult(**hit)
-        try:
+        try:  # text=True снят намеренно, см. _with_cpu_flag / _decode
             proc = subprocess.run(
-                [str(OSCRIPT), str(script)],
-                capture_output=True,
-                text=True,
-                timeout=timeout * WALL_FACTOR,
-                preexec_fn=_cpu_limiter(timeout),
+                [str(OSCRIPT), str(script)], capture_output=True, **_budget(timeout)
             )
         except subprocess.TimeoutExpired:
-            return ExecResult(timed_out=True)  # сторож по часам: свойство машины, не кэшируем
+            return _on_wall_timeout()  # зависит от нагрузки машины — не кэшируем
         res = _with_cpu_flag(proc)
         if k:
             measure_cache.put(k, res.model_dump())
@@ -143,14 +198,10 @@ class LocalRunner(BaseModel):
             return ExecResult(**hit)
         try:
             proc = subprocess.run(
-                [str(OSCRIPT), "-check", str(script)],
-                capture_output=True,
-                text=True,
-                timeout=timeout * WALL_FACTOR,
-                preexec_fn=_cpu_limiter(timeout),
+                [str(OSCRIPT), "-check", str(script)], capture_output=True, **_budget(timeout)
             )
         except subprocess.TimeoutExpired:
-            return ExecResult(timed_out=True)
+            return _on_wall_timeout()
         res = _with_cpu_flag(proc)
         if k:
             measure_cache.put(k, res.model_dump())
@@ -170,12 +221,10 @@ class LocalRunner(BaseModel):
             proc = subprocess.run(
                 [str(OSCRIPT), f"-codestat={stat_path}", str(script)],
                 capture_output=True,
-                text=True,
-                timeout=timeout * WALL_FACTOR,
-                preexec_fn=_cpu_limiter(timeout),
+                **_budget(timeout),
             )
         except subprocess.TimeoutExpired:
-            return ExecResult(timed_out=True)
+            return _on_wall_timeout()
         res = _with_cpu_flag(proc)
         if k:
             measure_cache.put(k, {**res.model_dump(), "_stat": _read_text(stat_path)})

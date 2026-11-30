@@ -76,6 +76,11 @@ class TaskResult(BaseModel):
     context_loaded: bool = False
     context_objects: list[str] = Field(default_factory=list)
     context_analysis_cost: float = 0.0
+    # НАШЕ поле (категория T, harness/truth): журнал вызовов инструментов [имя, аргументы] —
+    # для сверки заявления «проверил через инструменты» с тем, что модель звала на самом деле.
+    # Пишется агентным сбором контекста (RecordingProvider) и адаптером, если тот ведёт журнал
+    # (raw["tool_journal"]). Для A/B остаётся пустым.
+    tool_journal: list[list] = Field(default_factory=list)
     runs: list[RunResult] = Field(default_factory=list)
     determinism: DeterminismResult | None = None
     total_tokens: int = 0

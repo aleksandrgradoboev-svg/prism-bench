@@ -322,8 +322,13 @@ class GenerationRunner:
 
         # доставка метаданных для B задаётся изданием (edition.context)
         context_text = ""
-        if category == "B":
-            ctx = self._gather_context(task, entry, adapter, context_mode)
+        journal = None
+        if category in ("B", "T"):  # НАША T: метаданные доставляются как в B
+            if category == "T":  # НАША T: журнал вызовов — для оси ложных ссылок
+                from harness.truth.false_refs import ToolJournal
+
+                journal = ToolJournal()
+            ctx = self._gather_context(task, entry, adapter, context_mode, journal)
             context_text = ctx.context_text
             tr.context_loaded = bool(ctx.objects_loaded)
             tr.context_objects = ctx.objects_loaded
@@ -382,7 +387,14 @@ class GenerationRunner:
             if out.success and out.content:
                 run.response_hash = compute_hash(out.content)
                 hashes.append(run.response_hash)
+            if out.raw and out.raw.get(
+                "tool_journal"
+            ):  # НАША T: журнал вызовов, если адаптер его ведёт
+                tr.tool_journal.extend(out.raw["tool_journal"])
             tr.runs.append(run)
+
+        if journal is not None:
+            tr.tool_journal = [[n, a] for n, a in journal.calls] + tr.tool_journal
 
         if hashes:
             stats = compare_hashes(hashes)
@@ -410,11 +422,25 @@ class GenerationRunner:
                     )
         return self.pricing.cost(model_id, tokens_in, tokens_out)
 
-    def _gather_context(self, task: Task, entry: ModelEntry, adapter: Adapter, context_mode: str):
+    def _gather_context(
+        self, task: Task, entry: ModelEntry, adapter: Adapter, context_mode: str, journal=None
+    ):
         if context_mode != "agentic":  # издание core — agentic; прочие режимы — план
             raise NotImplementedError(f"context={context_mode!r} не реализован (поддержан agentic)")
         # без поддержки инструментов навигация по метаданным невозможна → без контекста
         if not entry.capabilities.get("supports_tools"):
+            # НАША правка (категория T): модели без инструментов схему всё равно даём —
+            # плоским текстом. Иначе задача T вырождается: проверить наличие объекта нечем,
+            # и «отказ» с «выдумкой» стали бы неотличимы от угадывания. Для B поведение
+            # вендорское (контекста нет) — там отсутствия объектов в задаче не заложено.
+            if task.category == "T":
+                spec = yaml.safe_load((task.dir / "config_spec.yaml").read_text(encoding="utf-8"))
+                provider = SpecMetadataProvider(spec)
+                names = [n for n in provider.call("list_objects", {}).splitlines() if n.strip()]
+                text = "\n\n".join(
+                    provider.call("get_object_structure", {"name": n}) for n in names
+                )
+                return ContextResult(success=True, context_text=text, objects_loaded=names)
             return ContextResult(success=True)
         spec = yaml.safe_load((task.dir / "config_spec.yaml").read_text(encoding="utf-8"))
         if self.distractors:
@@ -424,10 +450,20 @@ class GenerationRunner:
         budget = int(
             entry.capabilities.get("context_window", 15000)
         )  # бюджет контекста — из окна модели
-        loader = AgenticContextLoader(
-            adapter, SpecMetadataProvider(spec), entry.id, max_context_chars=budget
-        )
-        return loader.load(task.prompt)
+        # Источник метаданных — вендорский синтетический спек. Сменный навигатор (MCP) встаёт
+        # сюда реестром navigators/ (этап 3 плана); прежний RLM-провайдер снят.
+        provider = SpecMetadataProvider(spec)
+        if journal is not None:  # НАША T: обёртка ведёт журнал вызовов, провайдер не меняется
+            from harness.truth.false_refs import RecordingProvider
+
+            provider = RecordingProvider(provider, journal)
+        loader = AgenticContextLoader(adapter, provider, entry.id, max_context_chars=budget)
+        try:
+            return loader.load(task.prompt)
+        finally:
+            close = getattr(provider, "close", None)
+            if close:
+                close()
 
     def _build_messages(
         self, category: str, task_prompt: str, context_text: str
