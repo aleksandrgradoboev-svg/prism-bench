@@ -464,6 +464,15 @@ class ModelEntry(BaseModel):
             raise ValueError(
                 f"access.model {v.model!r}: алиасы pii-* за маскировщиком ПДн — в замер не идут"
             )
+        # наши поля канала действуют только в openai_compat — у других адаптеров они пропали
+        # бы молча, а запись выглядела бы настроенной
+        ours = [f for f in ("api_key_env", "extra_body") if getattr(v, f)]
+        if ours and v.adapter != "openai_compat":
+            raise ValueError(f"access.{', access.'.join(ours)}: поддержано только у openai_compat")
+        # поля, меняющие ФОРМУ ответа, адаптер не разберёт (ждёт один JSON без потока)
+        bad = sorted(set(v.extra_body or {}) & {"stream", "n", "response_format"})
+        if bad:
+            raise ValueError(f"access.extra_body: поля {bad} меняют форму ответа — недопустимы")
         return v
 
 

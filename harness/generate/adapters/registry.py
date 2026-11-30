@@ -62,6 +62,32 @@ def _require(env: dict, key: str, adapter: str) -> str:
     return val
 
 
+def _merged_ca_bundle(extra_pem: str) -> str:
+    """НАША правка: публичные корни certifi + PEM площадки одним файлом.
+
+    requests с путём в verify доверяет ТОЛЬКО этому файлу: дай ему один внутренний CA — и
+    внешние каналы (OpenRouter, AITUNNEL, Yandex) отвалятся на TLS. Поэтому склеиваем.
+    Файл кладётся во временный каталог под именем от хэша содержимого — пересобирается сам.
+    """
+    import hashlib
+    import tempfile
+
+    import certifi
+
+    with open(certifi.where(), "rb") as f:
+        public = f.read()
+    with open(extra_pem, "rb") as f:
+        extra = f.read()
+    blob = public.rstrip(b"\n") + b"\n" + extra
+    path = os.path.join(
+        tempfile.gettempdir(), f"prism-ca-{hashlib.sha256(blob).hexdigest()[:16]}.pem"
+    )
+    if not os.path.isfile(path):
+        with open(path, "wb") as f:
+            f.write(blob)
+    return path
+
+
 def _resolve_endpoint(endpoint: str | None, env: dict) -> str | None:
     """НАША правка: endpoint "env:ИМЯ" — адрес из окружения/.env (адрес шлюза — свойство площадки)."""
     if not endpoint or not endpoint.startswith("env:"):
@@ -108,7 +134,7 @@ def build_adapter(
         if ca and not os.path.isfile(ca):
             raise AdapterConfigError(f"PRISM_CA_BUNDLE: файла нет — {ca}")
         if proxy or ca:
-            transport = RequestsTransport(verify=ca or True, proxy=proxy)
+            transport = RequestsTransport(verify=_merged_ca_bundle(ca) if ca else True, proxy=proxy)
 
     if adapter_name == "openrouter":
         return OpenAICompatAdapter(

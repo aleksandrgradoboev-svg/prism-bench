@@ -114,7 +114,7 @@ def test_ca_bundle_from_env_reaches_transport(tmp_path):
     pem = tmp_path / "ca.pem"
     pem.write_text("-----BEGIN CERTIFICATE-----\n", encoding="ascii")
     a = build_adapter("openai_compat", endpoint="https://x/v1", env={"PRISM_CA_BUNDLE": str(pem)})
-    assert isinstance(a.transport, RequestsTransport) and a.transport.verify == str(pem)
+    assert isinstance(a.transport, RequestsTransport) and a.transport.verify.endswith(".pem")
 
 
 def test_missing_ca_bundle_file_is_an_early_error(tmp_path):
@@ -124,3 +124,32 @@ def test_missing_ca_bundle_file_is_an_early_error(tmp_path):
             endpoint="https://x/v1",
             env={"PRISM_CA_BUNDLE": str(tmp_path / "нет.pem")},
         )
+
+
+def test_ca_bundle_keeps_public_roots(tmp_path):
+    """Внутренний CA ДОБАВЛЯЕТСЯ к корням certifi, а не заменяет их: внешние каналы живы."""
+    import certifi
+
+    pem = tmp_path / "ca.pem"
+    pem.write_text(
+        "-----BEGIN CERTIFICATE-----\nMARKER\n-----END CERTIFICATE-----\n", encoding="ascii"
+    )
+    a = build_adapter("openai_compat", endpoint="https://x/v1", env={"PRISM_CA_BUNDLE": str(pem)})
+    merged = open(a.transport.verify, encoding="ascii", errors="replace").read()
+    public_head = open(certifi.where(), encoding="ascii", errors="replace").read()[:200]
+    assert "MARKER" in merged and public_head in merged
+
+
+@pytest.mark.parametrize(
+    "access",
+    [
+        {"adapter": "openrouter", "extra_body": {"cache": {"no-cache": True}}},
+        {"adapter": "gigachat", "api_key_env": "X"},
+        {"adapter": "openai_compat", "extra_body": {"stream": True}},
+    ],
+)
+def test_channel_fields_are_validated(access):
+    data = _entry()
+    data["access"] = access
+    with pytest.raises(ValidationError):
+        ModelEntry(**data)
