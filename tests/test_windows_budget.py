@@ -2,7 +2,7 @@
 
 Семантика та же, что у вендора на POSIX: исчерпан бюджет CPU — вина кода (`cpu_exhausted`),
 сработал сторож по часам — окружение, «не измерено» (`timed_out`). Отличается механизм: лимит
-ставит Job Object, вердикт — по учёту времени задания (`cpu_user_s`), а не по факту снятия
+ставит Job Object, вердикт — по учёту времени задания (`cpu_s`), а не по факту снятия
 (Windows снимает с запаздыванием в секунды).
 """
 
@@ -20,18 +20,18 @@ windows_only = pytest.mark.skipif(os.name == "posix", reason="ветка Windows
 requires_local_oscript = pytest.mark.skipif(not OSCRIPT.exists(), reason="нет локального oscript")
 
 
-def _done(rc: int = 0, cpu_user_s: float | None = None) -> subprocess.CompletedProcess:
+def _done(rc: int = 0, cpu_s: float | None = None) -> subprocess.CompletedProcess:
     p = subprocess.CompletedProcess(["oscript"], rc, stdout=b"", stderr=b"")
-    if cpu_user_s is not None:
-        p.cpu_user_s = cpu_user_s
+    if cpu_s is not None:
+        p.cpu_s = cpu_s
     return p
 
 
 def test_job_accounting_decides_exhaustion_strictly():
     """«Исчерпал» = учтённое CPU ≥ бюджета; уложившийся в бюджет не помечается (без допуска)."""
-    assert _with_cpu_flag(_done(cpu_user_s=15.0), cpu_limit=15).cpu_exhausted is True
-    assert _with_cpu_flag(_done(cpu_user_s=19.3), cpu_limit=15).cpu_exhausted is True
-    assert _with_cpu_flag(_done(cpu_user_s=14.3), cpu_limit=15).cpu_exhausted is False
+    assert _with_cpu_flag(_done(cpu_s=15.0), cpu_limit=15).cpu_exhausted is True
+    assert _with_cpu_flag(_done(cpu_s=19.3), cpu_limit=15).cpu_exhausted is True
+    assert _with_cpu_flag(_done(cpu_s=14.3), cpu_limit=15).cpu_exhausted is False
     # без учёта (POSIX, docker) — решает код возврата, как у вендора
     assert _with_cpu_flag(_done(rc=0), cpu_limit=15).cpu_exhausted is False
     assert _with_cpu_flag(_done(rc=152), cpu_limit=15).cpu_exhausted is True

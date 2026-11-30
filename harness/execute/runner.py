@@ -57,7 +57,9 @@ SANDBOX_OPTS = ["--network=none", "--memory=256m", "--cpus=1", "--pids-limit=128
 def _decode(raw: bytes | None) -> str:
     if not raw:
         return ""
-    for enc in ("utf-8", "cp866", "cp1251"):
+    if os.name == "posix":  # НАША правка: на POSIX вывод — UTF-8, как text=True у вендора
+        return raw.decode("utf-8", errors="replace")
+    for enc in ("utf-8", "cp866", "cp1251"):  # Windows: OneScript в консоли пишет в OEM (cp866)
         try:
             return raw.decode(enc)
         except UnicodeDecodeError:
@@ -114,9 +116,11 @@ def _spawn_windows(cmd: list[str], cpu_seconds: int):  # pragma: no cover — т
     `JOB_OBJECT_LIMIT_PROCESS_TIME` — система сама завершает процесс, исчерпавший лимит
     (замер 30.11.2026: код 0xC0000044, STATUS_QUOTA_EXCEEDED; снимает с запаздыванием в секунды).
     Вердикт «исчерпан» выносится не по коду возврата и не по факту снятия, а по учёту времени
-    задания (`QueryInformationJobObject`) — атрибут `cpu_user_s` результата.
-    Процесс попадает в задание сразу после старта: доли секунды до привязки в лимит не входят
-    (запуск движка, до кода кандидата). `KILL_ON_JOB_CLOSE` — процесс не переживёт харнесс.
+    задания (`QueryInformationJobObject`, user + kernel) — атрибут `cpu_s` результата.
+    Допущение: процесс попадает в задание сразу после старта, а не приостановленным (это
+    потребовало бы недокументированного NtResumeProcess). Доли секунды до привязки в учёт не
+    входят, а дочерний процесс, порождённый в эти доли, ушёл бы из-под задания — OneScript
+    дочерних процессов при старте не порождает. `KILL_ON_JOB_CLOSE` — не переживёт харнесс.
     """
     import ctypes
     from ctypes import wintypes
@@ -178,34 +182,69 @@ def _spawn_windows(cmd: list[str], cpu_seconds: int):  # pragma: no cover — т
             ("TotalTerminatedProcesses", wintypes.DWORD),
         ]
 
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+
+    # Задание недоступно (харнесс сам в задании без права вложения — контейнер, CI) — прогон
+    # НЕ падает: остаётся сторож по часам, а результат помечен cpu_budget_enforced=False.
     job = k32.CreateJobObjectW(None, None)
-    if not job:
-        raise OSError(ctypes.get_last_error(), "CreateJobObjectW")
+    enforced, why = bool(job), "CreateJobObjectW"
     try:
-        info = _Extended()
-        info.BasicLimitInformation.PerProcessUserTimeLimit = int(cpu_seconds * 10_000_000)
-        info.BasicLimitInformation.LimitFlags = 0x2 | 0x2000  # PROCESS_TIME | KILL_ON_JOB_CLOSE
-        if not k32.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info)):
-            raise OSError(ctypes.get_last_error(), "SetInformationJobObject")
+        if enforced:
+            info = _Extended()
+            info.BasicLimitInformation.PerProcessUserTimeLimit = int(cpu_seconds * 10_000_000)
+            info.BasicLimitInformation.LimitFlags = 0x2 | 0x2000  # PROCESS_TIME | KILL_ON_JOB_CLOSE
+            enforced = bool(
+                k32.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info))
+            )
+            why = "SetInformationJobObject"
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        if not k32.AssignProcessToJobObject(job, int(proc._handle)):
-            err = ctypes.get_last_error()
-            proc.kill()
-            proc.communicate()
-            raise OSError(err, "AssignProcessToJobObject")
+        if enforced:
+            # дескриптор по pid, а не приватный Popen._handle: SET_QUOTA | TERMINATE | QUERY_LIMITED
+            handle = k32.OpenProcess(0x0100 | 0x0001 | 0x1000, False, proc.pid)
+            enforced = bool(handle) and bool(k32.AssignProcessToJobObject(job, handle))
+            why = "AssignProcessToJobObject"
+            if handle:
+                k32.CloseHandle(handle)
+        if not enforced:
+            _warn_no_cpu_budget(why, ctypes.get_last_error())
         try:
             out, err = proc.communicate(timeout=cpu_seconds * WALL_FACTOR)
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.communicate()
             raise
-        acc = _Accounting()
-        ok = k32.QueryInformationJobObject(job, 1, ctypes.byref(acc), ctypes.sizeof(acc), None)
         res = subprocess.CompletedProcess(cmd, proc.returncode, stdout=out, stderr=err)
-        res.cpu_user_s = acc.TotalUserTime / 10_000_000 if ok else None
+        res.cpu_s = None
+        if enforced:
+            acc = _Accounting()
+            if k32.QueryInformationJobObject(job, 1, ctypes.byref(acc), ctypes.sizeof(acc), None):
+                # user + kernel — как RLIMIT_CPU вендора на POSIX (лимит задания — только user,
+                # он лишь страховка снятия; вердикт выносит учёт)
+                res.cpu_s = (acc.TotalUserTime + acc.TotalKernelTime) / 10_000_000
+        res.cpu_budget_enforced = enforced
         return res
     finally:
-        k32.CloseHandle(job)
+        if job:
+            k32.CloseHandle(job)
+
+
+_NO_BUDGET_WARNED = False
+
+
+def _warn_no_cpu_budget(step: str, code: int) -> None:  # pragma: no cover — среда без заданий
+    """Один раз за процесс: бюджет CPU не обеспечен, работает только сторож по часам."""
+    global _NO_BUDGET_WARNED
+    if not _NO_BUDGET_WARNED:
+        import warnings
+
+        warnings.warn(
+            f"Job Object недоступен ({step}, код {code}): бюджет CPU кандидатов НЕ обеспечен, "
+            f"работает только сторож по часам ×{WALL_FACTOR}",
+            RuntimeWarning,
+            stacklevel=3,
+        )
+        _NO_BUDGET_WARNED = True
 
 
 def docker_user_args() -> list[str]:
@@ -229,13 +268,13 @@ def _with_cpu_flag(proc, cpu_limit: int | None = None) -> ExecResult:
 
     Вывод приходит байтами (`text=True` снят намеренно — OneScript под Windows пишет не в
     UTF-8), поэтому раскодируется `_decode`; строки пропускаются как есть. На Windows признак
-    берётся из учёта Job Object (`cpu_user_s`, см. `_spawn_windows`).
+    берётся из учёта Job Object (`cpu_s`, см. `_spawn_windows`).
     """
     # Сравнение СТРОГОЕ, без допуска: Windows снимает процесс по лимиту с запаздыванием
     # (замер 30.11.2026: бюджет 1/2/4 с → снят на 2,7/6,5/6,8 с CPU), учёт же к концу процесса
     # точен. Поэтому «исчерпал» = учтённое время ≥ бюджета; лишние секунды до снятия не в зачёт,
     # а уложившийся в бюджет не может быть помечен.
-    used = getattr(proc, "cpu_user_s", None)
+    used = getattr(proc, "cpu_s", None)
     by_job = cpu_limit is not None and used is not None and used >= cpu_limit
     return ExecResult(
         stdout=_decode(proc.stdout) if isinstance(proc.stdout, bytes) else proc.stdout,
