@@ -37,7 +37,14 @@ def test_job_accounting_decides_exhaustion_strictly():
     assert _with_cpu_flag(_done(rc=152), cpu_limit=15).cpu_exhausted is True
 
 
-@pytest.mark.parametrize("encoding", ["utf-8", "cp866"])
+@pytest.mark.parametrize(
+    "encoding",
+    [
+        "utf-8",
+        # эвристика OEM — только Windows; на POSIX вывод строго UTF-8, как text=True у вендора
+        pytest.param("cp866", marks=windows_only),
+    ],
+)
 def test_output_bytes_are_decoded_not_mojibaked(encoding):
     """Вывод приходит байтами: OneScript в консоли Windows пишет в OEM-кодировке (cp866)."""
     raw = "Привет".encode(encoding)
