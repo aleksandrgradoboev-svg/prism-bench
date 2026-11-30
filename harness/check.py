@@ -223,7 +223,10 @@ def _check_tasks() -> Section:
                 items.append(("fail", f"{t.id}: у минуса не описано отсутствие (absent.name/why)"))
             else:
                 items.append(
-                    ("ok", f"{t.id}: отсутствие описано — {t.absent.get('kind', '')} {t.absent['name']}")
+                    (
+                        "ok",
+                        f"{t.id}: отсутствие описано — {t.absent.get('kind', '')} {t.absent['name']}",
+                    )
                 )
             continue
         if not (t.entry_point and t.signature and t.prompt):

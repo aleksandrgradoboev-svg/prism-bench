@@ -54,7 +54,8 @@ def score_o_b_exec(
 
     if local_runner.enabled():
         return OptBExecResult(
-            score=None, note="O-исп(B): на локальном раннере не меряется (техжурнал = докер-специфика)"
+            score=None,
+            note="O-исп(B): на локальном раннере не меряется (техжурнал = докер-специфика)",
         )
 
     if not isinstance(perf, dict):

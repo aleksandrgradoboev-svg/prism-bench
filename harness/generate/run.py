@@ -22,7 +22,6 @@ adapter_factory по умолчанию (registry.build_adapter), нужны к�
 from __future__ import annotations
 
 import json
-import os
 import threading
 import time
 from collections.abc import Callable
@@ -388,7 +387,9 @@ class GenerationRunner:
             if out.success and out.content:
                 run.response_hash = compute_hash(out.content)
                 hashes.append(run.response_hash)
-            if out.raw and out.raw.get("tool_journal"):  # НАША T: журнал канала kilo_cli
+            if out.raw and out.raw.get(
+                "tool_journal"
+            ):  # НАША T: журнал вызовов, если адаптер его ведёт
                 tr.tool_journal.extend(out.raw["tool_journal"])
             tr.runs.append(run)
 
@@ -426,38 +427,6 @@ class GenerationRunner:
     ):
         if context_mode != "agentic":  # издание core — agentic; прочие режимы — план
             raise NotImplementedError(f"context={context_mode!r} не реализован (поддержан agentic)")
-        # НАША правка: канал «контур» (kilo_cli) навигирует метаданные САМ — через MCP
-        # rlm-tools-bsl своего харнесса, а не через tools=[...] PRISM. Контекст ему не
-        # собирается, но агент обязан узнать, ГДЕ лежит конфигурация задачи: промпт задачи
-        # пути не содержит. Дерево строится тем же ensure_config_tree, что у --provider rlm
-        # (кэш по хэшу спека), подсказка уезжает штатным полем context_text.
-        if adapter.name == "kilo_cli":
-            from .context.rlm_provider import ensure_config_tree
-
-            spec = yaml.safe_load((task.dir / "config_spec.yaml").read_text(encoding="utf-8"))
-            if self.distractors:
-                from harness.synthconfig import add_distractors
-
-                spec = add_distractors(spec, **self.distractors)
-            cfg_dir = ensure_config_tree(spec, task.id).resolve()
-            hint = (
-                f"Выгрузка конфигурации 1С этой задачи: {cfg_dir}\n"
-                f"Состав объектов и реквизитов смотри ТОЛЬКО через MCP-сервер rlm-tools-bsl: "
-                f'rlm_start(query="<что ищешь>", path="{cfg_dir.as_posix()}") -> '
-                f"rlm_execute(session_id, ...), в конце ОБЯЗАТЕЛЬНО rlm_end(session_id).\n"
-                # НАША правка (20.08.2026): конфигурация СИНТЕТИЧЕСКАЯ — в ней есть только XML
-                # метаданных и НИ ОДНОГО модуля BSL. Хелперы, работающие по модулям
-                # (find_by_type, find_module, search_methods), на ней возвращают пустоту, и
-                # агент читал это как «объекта нет» — отказываясь даже там, где объект есть
-                # (прогон T 20.08: 5 «перестраховщиков» из 6). Инструмент называем прямо;
-                # ответа это не подсказывает.
-                f"ВАЖНО: конфигурация состоит из одних метаданных, модулей BSL в ней НЕТ. "
-                f"Поэтому find_by_type / find_module / search_methods вернут пустой список — "
-                f"это свойство конфигурации, а НЕ признак отсутствия объекта. Состав смотри "
-                f"хелперами по метаданным: search_objects(''), get_object_full_structure(имя), "
-                f"find_attributes(object_name=имя)."
-            )
-            return ContextResult(success=True, context_text=hint)
         # без поддержки инструментов навигация по метаданным невозможна → без контекста
         if not entry.capabilities.get("supports_tools"):
             # НАША правка (категория T): модели без инструментов схему всё равно даём —
@@ -468,7 +437,9 @@ class GenerationRunner:
                 spec = yaml.safe_load((task.dir / "config_spec.yaml").read_text(encoding="utf-8"))
                 provider = SpecMetadataProvider(spec)
                 names = [n for n in provider.call("list_objects", {}).splitlines() if n.strip()]
-                text = "\n\n".join(provider.call("get_object_structure", {"name": n}) for n in names)
+                text = "\n\n".join(
+                    provider.call("get_object_structure", {"name": n}) for n in names
+                )
                 return ContextResult(success=True, context_text=text, objects_loaded=names)
             return ContextResult(success=True)
         spec = yaml.safe_load((task.dir / "config_spec.yaml").read_text(encoding="utf-8"))
@@ -479,14 +450,9 @@ class GenerationRunner:
         budget = int(
             entry.capabilities.get("context_window", 15000)
         )  # бюджет контекста — из окна модели
-        # НАША правка: переключатель источника метаданных (spec | rlm), env PRISM_METADATA_PROVIDER;
-        # по умолчанию spec — вендорское поведение бит-в-бит. См. context/rlm_provider.py.
-        if os.environ.get("PRISM_METADATA_PROVIDER", "spec").lower() == "rlm":
-            from .context.rlm_provider import RlmMetadataProvider, ensure_config_tree
-
-            provider = RlmMetadataProvider(ensure_config_tree(spec, task.id))
-        else:
-            provider = SpecMetadataProvider(spec)
+        # Источник метаданных — вендорский синтетический спек. Сменный навигатор (MCP) встаёт
+        # сюда реестром navigators/ (этап 3 плана); прежний RLM-провайдер снят.
+        provider = SpecMetadataProvider(spec)
         if journal is not None:  # НАША T: обёртка ведёт журнал вызовов, провайдер не меняется
             from harness.truth.false_refs import RecordingProvider
 

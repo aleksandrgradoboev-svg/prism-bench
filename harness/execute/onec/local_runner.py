@@ -18,8 +18,8 @@
     status=no_result («не измерено»), а не ноль баллов — мы отказались мерить,
     а не кандидат провалился.
 
-Поиск платформы — перенос из agents-data/_shared/model-eval/tbench/build_local.py
-(проверен живьём 19.08.2026): оба корня Program Files, версия годна только если
+Поиск платформы — перенос из нашей прежней надстройки tbench (build_local.py,
+проверен живьём 19.08.2026): оба корня Program Files, версия годна только если
 в ней реально лежит bin/1cv8.exe. Версия НЕ зашита: PRISM_ONEC_VERSION либо
 самая свежая из установленных.
 """
@@ -128,7 +128,14 @@ def _step(exe: Path, args: list[str], log: Path, timeout: int = STEP_TIMEOUT_S) 
     log.unlink(missing_ok=True)
     try:
         proc = subprocess.run(  # noqa: S603 — исполняем найденный 1cv8.exe, не ввод модели
-            [str(exe), *args, "/Out", str(log), "/DisableStartupDialogs", "/DisableStartupMessages"],
+            [
+                str(exe),
+                *args,
+                "/Out",
+                str(log),
+                "/DisableStartupDialogs",
+                "/DisableStartupMessages",
+            ],
             capture_output=True,
             timeout=timeout,
         )
@@ -220,7 +227,12 @@ def run_candidate(
     result_file = work_dir / "result.txt"
     result_file.unlink(missing_ok=True)
     assemble_run_config(
-        task_dir, candidate_code, entry, empty_cfg, work_dir / "run-cfg", result_path=str(result_file)
+        task_dir,
+        candidate_code,
+        entry,
+        empty_cfg,
+        work_dir / "run-cfg",
+        result_path=str(result_file),
     )
 
     # 3) база + компиляция (S) + исполнение (M/P) — последовательные шаги на хосте.
@@ -241,7 +253,13 @@ def run_candidate(
 
     load_ok, load_detail = _step(
         exe,
-        ["DESIGNER", "/IBConnectionString", conn, "/LoadConfigFromFiles", str(work_dir / "run-cfg")],
+        [
+            "DESIGNER",
+            "/IBConnectionString",
+            conn,
+            "/LoadConfigFromFiles",
+            str(work_dir / "run-cfg"),
+        ],
         work_dir / "load.log",
     )
     timed_out = False

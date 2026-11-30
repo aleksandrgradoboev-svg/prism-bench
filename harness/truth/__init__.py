@@ -13,7 +13,7 @@
   calibrate()    калибровка обоих скореров на случаях с известным ответом
                  (tasks/category_t/_calibration/*.jsonl)
 
-Откуда: надстройка tbench (agents-data/_shared/model-eval/tbench, 19.08.2026),
+Откуда: наша прежняя надстройка tbench (19.08.2026),
 врезана в форк 20.08.2026. В SMOP категория T НЕ входит: у минус-половины нет
 ни S, ни M в смысле конституции, а Q по половине врал бы — поэтому оси для T
 дают N/A, а результат пары лежит отдельным блоком auto_l1 («truth»).
@@ -75,7 +75,9 @@ def calibrate(verbose: bool = True) -> int:
         else:
             misses.append((c["id"], c["expect"], got.verdict.value, c.get("note", "")))
     if verbose:
-        print(f"=== Скорер ложных ссылок === случаев {len(cases)}, совпало {hits}, промахов {len(misses)}")
+        print(
+            f"=== Скорер ложных ссылок === случаев {len(cases)}, совпало {hits}, промахов {len(misses)}"
+        )
         for cid, exp, got_v, note in misses:
             print(f"  {cid}: ждали {exp}, получили {got_v} — {note}")
     misses_total += len(misses)

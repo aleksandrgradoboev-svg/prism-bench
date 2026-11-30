@@ -56,9 +56,6 @@ site/
 CLAUDE.md
 .claude/
 
-# Журнал вызовов kilo_cli (локальный, PRISM_KILO_LOG)
-kilo-calls.jsonl
-
 results/.measure_cache/
 # ...но доказательная часть кэша едет в репозиторий: без неё клонировавший видит балл и не
 # может проверить, откуда он взялся. Собирается `prism artifacts --export`, читается той же

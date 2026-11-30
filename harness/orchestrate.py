@@ -480,7 +480,9 @@ def run(
 
     result_tasks = list(groups.values())
     truth = None
-    if any(t.category == "T" for t in tasks.values() if t.id in {g["task_id"] for g in result_tasks}):
+    if any(
+        t.category == "T" for t in tasks.values() if t.id in {g["task_id"] for g in result_tasks}
+    ):
         from harness.truth.pair import pair_results
 
         truth = pair_results(result_tasks)  # НАША T: балл за пару, величины раздельны
@@ -749,7 +751,11 @@ def print_truth(result: dict) -> None:
             table.add_column(col)
         for p in m["pairs"]:
             table.add_row(
-                p["pair_id"], p["minus"], p["minus_false_ref"], p["plus"], f"{p['score']:.0f}",
+                p["pair_id"],
+                p["minus"],
+                p["minus_false_ref"],
+                p["plus"],
+                f"{p['score']:.0f}",
                 p["diagnosis"],
             )
         console.print(table)

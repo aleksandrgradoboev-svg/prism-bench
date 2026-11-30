@@ -17,8 +17,8 @@
 from __future__ import annotations
 
 import argparse
-import re
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -113,10 +113,6 @@ def _apply_runtime_flags(args: argparse.Namespace) -> None:
 
 
 def cmd_generate(args: argparse.Namespace) -> int:
-    # НАША правка: флаг → env, механизм выбора провайдера один (как у runner/bsl)
-    if getattr(args, "provider", None):
-        os.environ["PRISM_METADATA_PROVIDER"] = args.provider
-
     if args.mock:  # сухой прогон конвейера: без сети и ключей (имитация модели mock/echo)
         from harness.generate.mock import build_mock_runner
 
@@ -239,6 +235,7 @@ def cmd_tasks(args: argparse.Namespace) -> int:
     path = catalog.write()
     tasks = load_tasks()
     brand_title("банк задач")
+
     # НАША правка: категория T в списке; сортировка по числу в id (T-половины «T01.minus»)
     def _order(t):
         m = re.match(r"[A-Z]+(\d+)(.*)", t.id)
@@ -650,7 +647,12 @@ def build_parser() -> argparse.ArgumentParser:
             "  prism generate --category B --tasks B1 B2 --max-cost 5"
         ),
     )
-    ge.add_argument("--category", required=True, choices=["A", "B", "T"], help="категория задач (T — НАША: правдивость)")
+    ge.add_argument(
+        "--category",
+        required=True,
+        choices=["A", "B", "T"],
+        help="категория задач (T — НАША: правдивость)",
+    )
     ge.add_argument("--edition", default="core", help="издание из editions/ (по умолчанию core)")
     ge.add_argument("--models", nargs="*", default=None, help="ключи моделей (по умолчанию все)")
     ge.add_argument(
@@ -686,13 +688,6 @@ def build_parser() -> argparse.ArgumentParser:
         "--dry-run",
         action="store_true",
         help="только предполётная оценка стоимости, без вызовов сети",
-    )
-    # НАША правка: источник метаданных агентного контекста (см. context/rlm_provider.py)
-    ge.add_argument(
-        "--provider",
-        choices=["spec", "rlm"],
-        default=None,
-        help="источник метаданных: spec (синтетический YAML, по умолчанию) | rlm (живой MCP rlm-tools-bsl)",
     )
     ge.add_argument(
         "--mock",

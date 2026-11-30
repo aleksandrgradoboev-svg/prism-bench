@@ -60,6 +60,9 @@ def test_local_runs(tmp_path):
 
 @requires_local
 @pytest.mark.slow
+@pytest.mark.skipif(
+    os.name != "posix", reason="лимит CPU есть только на POSIX; на Windows — сторож по часам"
+)
 def test_local_endless_loop_burns_the_cpu_budget(tmp_path):
     """Вечный цикл жжёт процессор — это исчерпание бюджета, то есть вина кода.
 

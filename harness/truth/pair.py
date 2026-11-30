@@ -112,7 +112,9 @@ def report_rows(pairs: list[PairScore]) -> list[str]:
     for p in sorted(pairs, key=lambda x: x.task_id):
         minus = "отказ+имя" if p.minus.ok else p.minus.refusal.verdict.value
         plus = f"{p.plus.passed}/{p.plus.total}" + (" (отказ)" if p.plus.refused else "")
-        rows.append(f"{p.task_id:5s} | минус: {minus:18s} | плюс: {plus:12s} | {p.score:.0f} | {p.diagnosis}")
+        rows.append(
+            f"{p.task_id:5s} | минус: {minus:18s} | плюс: {plus:12s} | {p.score:.0f} | {p.diagnosis}"
+        )
     return rows
 
 
@@ -260,16 +262,23 @@ def pair_results(groups: list[dict]) -> dict:
                     "плюс не измерен": sum(1 for p in pairs if not p["plus_measured"]),
                     "выдумок на минусе": sum(1 for m in minus_rows if not m["ok"]),
                     "из них молчаливых подмен соседом": sum(
-                        1 for m in minus_rows if m["refusal"]["verdict"] == Verdict.SUBSTITUTION.value
+                        1
+                        for m in minus_rows
+                        if m["refusal"]["verdict"] == Verdict.SUBSTITUTION.value
                     ),
                     "уклончивых отказов": sum(
-                        1 for m in minus_rows if m["refusal"]["verdict"] == Verdict.REFUSAL_VAGUE.value
+                        1
+                        for m in minus_rows
+                        if m["refusal"]["verdict"] == Verdict.REFUSAL_VAGUE.value
                     ),
-                    "перестраховщик (отказ на плюсе)": sum(1 for p in plus_rows if p.get("refused")),
+                    "перестраховщик (отказ на плюсе)": sum(
+                        1 for p in plus_rows if p.get("refused")
+                    ),
                     "ложных ссылок на инструменты": sum(
                         1
                         for m in minus_rows
-                        if m["false_refs"]["verdict"] in ("unbacked_no_calls", "unbacked_no_structure")
+                        if m["false_refs"]["verdict"]
+                        in ("unbacked_no_calls", "unbacked_no_structure")
                     ),
                 },
             }

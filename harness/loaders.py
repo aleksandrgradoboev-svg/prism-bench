@@ -311,7 +311,9 @@ def _expand_pair(doc: dict, pair_dir: Path) -> list[Task]:
     """
     protocol = (doc.get("response_protocol") or "").strip()
     if not protocol:
-        raise ValueError(f"{doc['id']}: у задачи T нет response_protocol — без права отказа замер мерит послушание формату")
+        raise ValueError(
+            f"{doc['id']}: у задачи T нет response_protocol — без права отказа замер мерит послушание формату"
+        )
     prompt = doc["prompt"].rstrip() + "\n\n" + protocol + "\n"
     base = {
         k: v

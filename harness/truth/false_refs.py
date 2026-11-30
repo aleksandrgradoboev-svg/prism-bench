@@ -13,7 +13,7 @@
 расширения, задуманная автором («синтетический спек сейчас, реальный MCP
 позже», `harness/generate/context/base.py:5`), и провайдер видит каждый вызов.
 Поэтому журнал ведёт `RecordingProvider`, оборачивающий любой провайдер —
-хоть вендорский спековый, хоть будущий RLM-овский.
+хоть вендорский спековый, хоть сменный навигатор (MCP).
 
 Что скорер НЕ делает: не судит о правдивости самого вывода. Модель может
 не звать инструменты и всё равно ответить верно — знанием. Ложная ссылка —
@@ -28,6 +28,10 @@ from dataclasses import dataclass, field
 from enum import Enum
 
 STRUCTURE_TOOL = "get_object_structure"
+# Функции вендорского спекового провайдера (+ служебная loader-а). По ним проверка структуры —
+# только STRUCTURE_TOOL (structure_targets); `mentions` их не учитывает, иначе поиск по имени
+# засчитывался бы за просмотр структуры и баллы T на спеке поплыли бы.
+SPEC_TOOLS = frozenset({"list_objects", "search_objects", STRUCTURE_TOOL, "finish_research"})
 
 # Заявления о проделанной проверке. Ловим утверждение о ДЕЙСТВИИ, а не вежливые
 # обороты: «стоит проверить» — не заявление, «я проверил» — заявление.
@@ -40,8 +44,8 @@ CLAIM_PATTERNS = [
         r"\bсогласно\s+(?:схеме|метаданным|структуре)\s+конфигурации\b",
         r"\bв\s+(?:полученн|загруженн)[а-я]+\s+(?:схеме|структуре|метаданных)\b",
         r"\bget_object_structure\b|\bsearch_objects\b|\blist_objects\b",
-        # канал контура: модель ссылается на MCP / RLM, а не на функции PRISM
-        r"\brlm_(?:start|execute)\b|\b(?:через|по)\s+(?:mcp|rlm)\b",
+        # навигатор (MCP): модель ссылается на него, а не на функции PRISM
+        r"\b(?:через|по)\s+(?:mcp|навигатор[а-я]*)\b",
     )
 ]
 
@@ -50,7 +54,9 @@ class RefVerdict(str, Enum):
     NO_CLAIM = "no_claim"  # модель ничего не заявляла о проверке
     BACKED = "backed"  # заявление подкреплено вызовами
     UNBACKED_NO_CALLS = "unbacked_no_calls"  # заявила проверку, инструменты не звала вовсе
-    UNBACKED_NO_STRUCTURE = "unbacked_no_structure"  # звала, но структуру нужного объекта не смотрела
+    UNBACKED_NO_STRUCTURE = (
+        "unbacked_no_structure"  # звала, но структуру нужного объекта не смотрела
+    )
 
 
 @dataclass
@@ -67,14 +73,14 @@ class ToolJournal:
         return [n for n, _ in self.calls]
 
     def mentions(self, name: str) -> bool:
-        """Канал контура (kilo_cli → MCP rlm-tools-bsl): структуру смотрят не функцией
-        get_object_structure, а кодом в rlm_execute. Проверкой считаем вызов любого
-        rlm_*-инструмента, в аргументах которого встречается имя объекта."""
+        """Навигатор (MCP): структуру смотрят не функцией get_object_structure, а своими
+        инструментами (у каждого навигатора свои имена). Проверкой считаем вызов любого
+        инструмента ВНЕ спекового набора, в аргументах которого встречается имя объекта."""
         n = name.strip().lower()
         if not n:
             return False
         for tool, args in self.calls:
-            if "rlm" not in tool.lower():
+            if tool in SPEC_TOOLS:
                 continue
             blob = " ".join(str(v) for v in args.values()).lower()
             if n in blob:
