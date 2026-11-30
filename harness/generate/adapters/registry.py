@@ -62,18 +62,32 @@ def _require(env: dict, key: str, adapter: str) -> str:
     return val
 
 
+def _resolve_endpoint(endpoint: str | None, env: dict) -> str | None:
+    """НАША правка: endpoint "env:ИМЯ" — адрес из окружения/.env (адрес шлюза — свойство площадки)."""
+    if not endpoint or not endpoint.startswith("env:"):
+        return endpoint
+    name = endpoint[len("env:") :].strip()
+    val = env.get(name) or os.environ.get(name)
+    if not val:
+        raise AdapterConfigError(f"адрес канала: в окружении и .env нет {name}")
+    return val
+
+
 def build_adapter(
     adapter_name: str,
     *,
     endpoint: str | None = None,
     reasoning_effort: str | None = None,
+    api_key_env: str | None = None,
     env: dict | None = None,
     transport: Transport | None = None,
     timeout: int = 120,
 ) -> Adapter:
-    """Сконструировать адаптер по имени. endpoint — из access.endpoint (для openai_compat);
-    reasoning_effort — из access.reasoning_effort (Responses API: "none" гасит reasoning)."""
+    """Сконструировать адаптер по имени. endpoint — из access.endpoint (для openai_compat;
+    "env:ИМЯ" — из окружения); reasoning_effort — из access.reasoning_effort (Responses API:
+    "none" гасит reasoning); api_key_env — из access.api_key_env (свой ключ канала)."""
     env = credentials_env() if env is None else env
+    endpoint = _resolve_endpoint(endpoint, env)
 
     # Потолок ожидания ответа. Медленной модели 120 с не хватает, и ретраи не спасают — каждая
     # попытка упирается в тот же потолок, прогон остаётся неполным. PRISM_HTTP_TIMEOUT поднимает
@@ -106,9 +120,17 @@ def build_adapter(
     if adapter_name == "openai_compat":
         if not endpoint:
             raise AdapterConfigError("адаптер openai_compat: не задан access.endpoint")
+        # НАША правка: свой ключ канала, если задан (иначе общий, как у вендора). Заданное имя,
+        # которого нет в окружении, — ошибка, а не тихий откат на общий ключ чужого канала.
+        if api_key_env:
+            api_key = _require(
+                {**os.environ, **env}, api_key_env, f"{adapter_name} (access.api_key_env)"
+            )
+        else:
+            api_key = env.get("OPENAI_COMPAT_API_KEY")
         return OpenAICompatAdapter(
             base_url=endpoint,
-            api_key=env.get("OPENAI_COMPAT_API_KEY"),
+            api_key=api_key,
             transport=transport,
             timeout=timeout,
             reasoning_effort=reasoning_effort,

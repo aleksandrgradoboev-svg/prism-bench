@@ -929,6 +929,44 @@ models:
       supports_seed: false
       supports_tools: true
 
+# ── НАШИ ЗАПИСИ (prism-bench): шлюз моделей площадки (LiteLLM / любой OpenAI-совместимый) ──
+# Адрес и ключ — из окружения/.env (LITELLM_BASE_URL, LITELLM_API_KEY), не из каталога: инструмент
+# разворачивается где угодно. id каталога с суффиксом @litellm — ключ скоринга уникален (те же модели
+# у вендора идут через AITUNNEL под id glm-5.3*), а в API уходит access.model.
+# Возможности — как у вендорских записей glm53 / glm53_flash: развёртывание за шлюзом может
+# отличаться окном контекста — сверить по /model/info шлюза при подключении.
+  glm53_flash_litellm:
+    id: "glm-5.3-flash@litellm"
+    name: "GLM 5.3 Flash (шлюз площадки)"
+    vendor: zhipu
+    weights: open
+    released: "2026-08-26"
+    access:
+      adapter: openai_compat
+      endpoint: "env:LITELLM_BASE_URL"
+      api_key_env: LITELLM_API_KEY
+      model: "glm-5.3-flash"
+    capabilities:
+      context_window: 1048576
+      supports_seed: false
+      supports_tools: true
+
+  glm53_litellm:
+    id: "glm-5.3@litellm"
+    name: "GLM 5.3 (шлюз площадки)"
+    vendor: zhipu
+    weights: open
+    released: "2026-08-18"
+    access:
+      adapter: openai_compat
+      endpoint: "env:LITELLM_BASE_URL"
+      api_key_env: LITELLM_API_KEY
+      model: "glm-5.3"
+    capabilities:
+      context_window: 1048576
+      supports_seed: false
+      supports_tools: true
+
 # Примеры будущих записей (раскомментировать при подключении адаптера):
 #
 #  qwen-local:

@@ -46,6 +46,10 @@ class Credentials(BaseSettings):
 
     openrouter_api_key: str | None = None
     openai_compat_api_key: str | None = None
+    # НАША правка: шлюз моделей площадки (LiteLLM или любой OpenAI-совместимый). Записи каталога
+    # ссылаются на них как endpoint: "env:LITELLM_BASE_URL", api_key_env: LITELLM_API_KEY.
+    litellm_base_url: str | None = None
+    litellm_api_key: str | None = None
     gigachat_auth_key: str | None = None
     gigachat_scope: str | None = None
     yandex_api_key: str | None = None

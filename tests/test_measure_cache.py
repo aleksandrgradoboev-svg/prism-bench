@@ -7,7 +7,6 @@
 
 from __future__ import annotations
 
-import os
 import subprocess
 
 import pytest
@@ -106,10 +105,8 @@ def test_timeout_is_not_cached(tmp_path, monkeypatch):
 
     monkeypatch.setattr(subprocess, "run", boom)
     r = LocalRunner()
-    # НАША правка: на Windows сторож по часам и есть бюджет кандидата → cpu_exhausted (runner._on_wall_timeout)
-    field = "timed_out" if os.name == "posix" else "cpu_exhausted"
-    assert getattr(r.run_os(script), field) is True
-    assert getattr(r.run_os(script), field) is True
+    assert r.run_os(script).timed_out is True
+    assert r.run_os(script).timed_out is True
     assert len(calls) == 2  # второй раз снова пробуем, а не отдаём «таймаут» из кэша
 
 

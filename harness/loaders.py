@@ -407,10 +407,19 @@ class ModelAccess(BaseModel):
     """Канал доступа к модели (адаптер харнесса)."""
 
     adapter: str  # openrouter | openai_compat | gigachat | …
-    endpoint: str | None = None  # для openai_compat (Ollama/vLLM)
+    # для openai_compat (Ollama/vLLM). НАША правка: "env:ИМЯ" — адрес из окружения/.env, а не
+    # из каталога: инструмент разворачивается где угодно, адрес шлюза — свойство площадки.
+    endpoint: str | None = None
     reasoning_effort: str | None = (
         None  # Responses API: "none" — отключить reasoning (Qwen3.6 и др.)
     )
+    # НАША правка: имя переменной с ключом ЭТОГО канала (openai_compat). Без него — общий
+    # OPENAI_COMPAT_API_KEY, как у вендора; с ним LiteLLM, локальный сервер и AITUNNEL не делят ключ.
+    api_key_env: str | None = None
+    # НАША правка: имя модели в API канала, если оно не равно id каталога. id — ключ скоринга
+    # (prism check требует уникальности), поэтому одна модель через два канала получает разные id
+    # ("glm-5.3" у AITUNNEL, "glm-5.3@litellm" у шлюза площадки), а в API уходит одно имя.
+    model: str | None = None
 
 
 class ModelEntry(BaseModel):
@@ -423,6 +432,36 @@ class ModelEntry(BaseModel):
     released: str | None = None  # дата релиза модели, YYYY-MM-DD (или YYYY-MM, если известен месяц)
     access: ModelAccess
     capabilities: dict
+
+    @property
+    def api_id(self) -> str:
+        """Имя модели, уходящее в API канала (НАША правка): access.model, иначе id каталога."""
+        return self.access.model or self.id
+
+    @field_validator("id")
+    @classmethod
+    def _no_masked_models(cls, v: str) -> str:
+        """НАША правка: модели шлюза за маскировщиком ПДн (`pii-*`) в каталог не допускаются.
+
+        Маскировщик подменяет в задаче имена, номера и даты метками — замер мерил бы
+        «модель + маскировщик» и списывал бы его промахи на модель (задачи синтетические,
+        маскировать в них нечего).
+        """
+        if v.lower().startswith("pii-"):
+            raise ValueError(
+                f"модель {v!r}: алиасы pii-* стоят за маскировщиком ПДн — в замер не идут"
+            )
+        return v
+
+    @field_validator("access")
+    @classmethod
+    def _no_masked_api_model(cls, v: ModelAccess) -> ModelAccess:
+        """Тот же запрет для имени в API: id каталога можно назвать как угодно, а pii-* не пройдёт."""
+        if v.model and v.model.lower().startswith("pii-"):
+            raise ValueError(
+                f"access.model {v.model!r}: алиасы pii-* за маскировщиком ПДн — в замер не идут"
+            )
+        return v
 
 
 class Generation(BaseModel):
