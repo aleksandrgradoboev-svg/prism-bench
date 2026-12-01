@@ -60,6 +60,8 @@ class ContextResult(BaseModel):
     tokens_input: int = 0  # для учёта стоимости агентного сбора (кат. B)
     tokens_output: int = 0
     error: str | None = None
+    navigator: str = ""  # НАШЕ (этап 3): «имя@версия» навигатора, проставляет GenerationRunner
+    navigator_failures: int = 0  # НАШЕ: сбои транспорта навигатора за сбор
 
 
 class AgenticContextLoader:
@@ -86,8 +88,12 @@ class AgenticContextLoader:
 
     def load(self, task_prompt: str) -> ContextResult:
         tools = self.provider.tools() + [FINISH_TOOL]
+        # НАША правка (этап 3): промпт и правило сбора — у провайдера, если он их задал
+        # (сквозной MCP-навигатор); у вендорского спека — прежние, из этого модуля.
+        system_prompt = getattr(self.provider, "system_prompt", None) or self.system_prompt
+        caps_objects = getattr(self.provider, "caps_objects", True)
         messages = [
-            ChatMessage.system(self.system_prompt),
+            ChatMessage.system(system_prompt),
             ChatMessage.user(self.user_template.format(task=task_prompt)),
         ]
         res = ContextResult(success=True)
@@ -125,11 +131,11 @@ class AgenticContextLoader:
                     ChatMessage.tool_response(result_text, tool_call_id=tc.id, name=tc.name)
                 )
 
-                # в контекст идут только успешные структуры объектов
-                if tc.name == _STRUCTURE_TOOL and "не найден" not in result_text:
+                # в контекст идут только успешные структуры объектов (правило — у провайдера)
+                if _collects(self.provider, tc.name, result_text):
                     collected.append(result_text)
-                    res.objects_loaded.append(args.get("name", ""))
-                    if len(res.objects_loaded) >= self.max_objects:
+                    res.objects_loaded.append(args.get("name", "") or tc.name)
+                    if caps_objects and len(res.objects_loaded) >= self.max_objects:
                         res.context_text = "\n\n---\n\n".join(collected)
                         return res
                     if sum(len(c) for c in collected) >= self.max_context_chars:
@@ -138,6 +144,14 @@ class AgenticContextLoader:
 
         res.context_text = "\n\n---\n\n".join(collected)
         return res
+
+
+def _collects(provider, tool: str, result: str) -> bool:
+    """Правило провайдера; у провайдера без него — вендорское (только найденные структуры)."""
+    rule = getattr(provider, "collects", None)
+    if rule is not None:
+        return rule(tool, result)
+    return tool == _STRUCTURE_TOOL and "не найден" not in result
 
 
 def _parse_args(raw: str) -> dict:

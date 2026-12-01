@@ -1,0 +1,17 @@
+# gyrfalcon — MCP-навигатор по 1С (Streamable HTTP), сервис `navigator` в compose.yaml,
+# образ docker/navigator-gyrfalcon.Dockerfile (релиз 0.1.26, хэш сверяется при сборке).
+# Инструменты — tools/list как есть, профиль analysis (решение 01.12.2026).
+name: gyrfalcon
+kind: mcp
+url: env:PRISM_NAVIGATOR_URL|http://navigator:8788/mcp
+# Индекс — на задачу, имя проекта = id задачи (harness/navigators/sources.py). Провайдер подставляет
+# его сам и прячет параметр от модели: чужой индекс модели не открыть.
+bind:
+  project: "{task}"
+timeout_s: 60
+# Критерий этапа 3 (prism nav-parity): структура объекта — инструмент object по короткому имени;
+# «не найдено» gyrfalcon сообщает полем found=false.
+parity:
+  object_tool: object
+  object_arg: name
+  not_found: '"found":false'

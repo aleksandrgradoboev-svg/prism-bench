@@ -120,6 +120,12 @@ class RecordingProvider:
         self.journal.record(name, arguments)
         return self.inner.call(name, arguments)
 
+    def __getattr__(self, attr: str):
+        # Прочее (collects, caps_objects, system_prompt, close, server_info) — у обёрнутого
+        # провайдера: обёртка обязана быть прозрачной, иначе загрузчик увидит умолчания вместо
+        # правил навигатора (этап 3).
+        return getattr(self.inner, attr)
+
 
 @dataclass
 class FalseRefScore:

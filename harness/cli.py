@@ -135,7 +135,11 @@ def cmd_generate(args: argparse.Namespace) -> int:
     from harness.generate.run import GenerationRunner
 
     runner = GenerationRunner(
-        concurrency=args.concurrency, max_cost=args.max_cost, retries=args.retries, verbose=True
+        concurrency=args.concurrency,
+        max_cost=args.max_cost,
+        retries=args.retries,
+        verbose=True,
+        navigator=args.navigator,  # НАША правка (этап 3)
     )
 
     if args.dry_run:  # предполётная оценка стоимости, без сети
@@ -309,6 +313,36 @@ def cmd_check(args: argparse.Namespace) -> int:
     else:
         console.print(f"  [dim]итог[/dim]   [red]● нарушений: {fails}[/red]{warn_tail}\n")
     return 0 if ok else 1
+
+
+def cmd_nav_src(args: argparse.Namespace) -> int:
+    """НАША команда: выгрузки задач для индексатора навигатора (этап 3)."""
+    from harness.navigators.sources import build_sources
+
+    names = build_sources(only=set(args.task) if args.task else None)
+    console.print(f"  → work/nav/src: выгрузок {len(names)} (задачи B и T, минус и плюс отдельно)")
+    return 0
+
+
+def cmd_nav_parity(args: argparse.Namespace) -> int:
+    """НАША команда: паритет навигатора со спеком задач (критерий этапа 3)."""
+    from harness.navigators import parity, registry
+
+    rep = parity.check(registry.load(args.navigator), only=set(args.task) if args.task else None)
+    console.print(
+        f"  задач {rep.tasks} · объектов {rep.objects} · полей {rep.fields} · "
+        f"отсутствий проверено {rep.absent_checked}"
+    )
+    for s in rep.skipped:
+        console.print(f"  [yellow]не проверено:[/yellow] {s}")
+    for f in rep.findings:
+        console.print(f"  [red]●[/red] {f.task}: {f.problem}")
+    console.print(
+        "  [green]● паритет[/green]"
+        if rep.ok
+        else f"  [red]● расхождений: {len(rep.findings)}[/red]"
+    )
+    return 0 if rep.ok else 1
 
 
 def cmd_artifacts(args: argparse.Namespace) -> int:
@@ -684,6 +718,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=3,
         help="повторов при транзиентном сбое сети (по умолчанию 3)",
     )
+    ge.add_argument(  # НАША правка (этап 3)
+        "--navigator",
+        default=None,
+        help="навигатор метаданных для B/T: имя из navigators/ (по умолчанию spec — как у вендора; "
+        "gyrfalcon — MCP-сервис navigator)",
+    )
     ge.add_argument(
         "--dry-run",
         action="store_true",
@@ -813,6 +853,22 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_runtime_flags(ch)
     ch.set_defaults(func=cmd_check)
+
+    # НАША команда (этап 3): выгрузки задач для индексатора навигатора
+    ns = sub.add_parser(
+        "nav-src",
+        help="выгрузки конфигураций задач B/T для индексатора навигатора → work/nav/src",
+    )
+    ns.add_argument("--task", nargs="*", default=None, metavar="ID", help="только эти задачи")
+    ns.set_defaults(func=cmd_nav_src)
+
+    np_ = sub.add_parser(
+        "nav-parity",
+        help="критерий этапа 3: навигатор отдаёт ровно конфигурацию спека задач B/T",
+    )
+    np_.add_argument("--navigator", default="gyrfalcon", help="имя из navigators/")
+    np_.add_argument("--task", nargs="*", default=None, metavar="ID", help="только эти задачи")
+    np_.set_defaults(func=cmd_nav_parity)
 
     ar = sub.add_parser(
         "artifacts",

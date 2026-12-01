@@ -76,6 +76,12 @@ class TaskResult(BaseModel):
     context_loaded: bool = False
     context_objects: list[str] = Field(default_factory=list)
     context_analysis_cost: float = 0.0
+    # НАШИ поля (этап 3): какой навигатор собирал контекст — «имя@версия» (версия из initialize
+    # MCP; у вендорского спека — «spec»), сколько вызовов инструментов было и сколько из них
+    # упало на транспорте (сбой стенда, а не ответ навигатора — такую запись не судить как обычную).
+    navigator: str = ""
+    context_tool_calls: int = 0
+    navigator_failures: int = 0
     # НАШЕ поле (категория T, harness/truth): журнал вызовов инструментов [имя, аргументы] —
     # для сверки заявления «проверил через инструменты» с тем, что модель звала на самом деле.
     # Пишется агентным сбором контекста (RecordingProvider) и адаптером, если тот ведёт журнал
