@@ -70,8 +70,13 @@ class OpenAICompatAdapter(Adapter):
         extra_headers: dict | None = None,
         reasoning_effort: str | None = None,
         extra_body: dict | None = None,
+        session_header: str | None = None,
     ):
         super().__init__(transport, timeout)
+        # НАША правка (этап 6г): своя сессия канала на прогон — заголовок session_header со
+        # значением session_id, которое оркестратор ставит перед каждым прогоном (шлюз Напарника).
+        self.session_header = session_header
+        self.session_id: str | None = None
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.extra_headers = extra_headers or {}
@@ -98,6 +103,8 @@ class OpenAICompatAdapter(Adapter):
         headers = {"Content-Type": "application/json", **self.extra_headers}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
+        if self.session_header and self.session_id:
+            headers[self.session_header] = self.session_id
         body: dict = {
             "model": model_id,
             "messages": [m.to_openai() for m in messages],

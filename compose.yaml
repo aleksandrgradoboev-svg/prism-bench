@@ -165,6 +165,26 @@ services:
         target: C:\certs
         read_only: true
 
+  # ШЛЮЗ К «1С:НАПАРНИКУ» (этап 6г): docker/naparnik/ — публичный API Напарника под OpenAI-протоколом; для призмы
+  # Напарник — модель `naparnik` (generation/models.yaml), её гоняет встроенный цикл с инструментами стенда.
+  # Токен для харнесса шлюз выпускает при старте в work/naparnik/gateway.token (харнесс видит его в своём work/).
+  #   docker compose up -d naparnik-gw                  # NAPARNIK_API_KEY — в окружении
+  # Что уходит в Напарника, по соглашению 1С (п. 10) даёт правообладателю бессрочную лицензию: только синтетические
+  # задачи стенда, не реалистичный трек на своей базе.
+  naparnik-gw:
+    build:
+      context: ./docker/naparnik
+    image: prism-naparnik-gw:1.11.1
+    isolation: ${PRISM_ISOLATION:-hyperv}
+    hostname: naparnik-gw
+    environment:
+      NAPARNIK_API_KEY: ${NAPARNIK_API_KEY:-}
+      NAPARNIK_DENY_TOOLS: ${NAPARNIK_DENY_TOOLS:-}   # рука «без ИТС»: имена серверных инструментов через запятую
+    volumes:
+      - type: bind
+        source: ./work/naparnik
+        target: C:\shared
+
   navigator-index:
     image: prism-navigator-gyrfalcon:0.1.27
     isolation: ${PRISM_ISOLATION:-hyperv}

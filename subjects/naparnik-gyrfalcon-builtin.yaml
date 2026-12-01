@@ -1,0 +1,12 @@
+# Испытуемый «naparnik-gyrfalcon-builtin»: модель 1С:Напарника (через шлюз naparnik-gw) во встроенном агентном
+# цикле призмы, навигатор gyrfalcon стенда. Серверные инструменты Напарника (ИТС, документация, проверка
+# синтаксиса) — как настроен шлюз (NAPARNIK_DENY_TOOLS пусто — все разрешены). Сравнивать с
+# glm53flash-gyrfalcon-builtin: тот же цикл, навигатор и бюджет — отличается модель (с её скрытым промптом).
+# Запуск: docker compose up -d navigator naparnik-gw
+#         prism generate --category B --subject subjects/naparnik-gyrfalcon-builtin.yaml
+model: naparnik
+navigator: gyrfalcon
+edition: agent
+agent: builtin
+skills: null   # этап 7
+rules: null

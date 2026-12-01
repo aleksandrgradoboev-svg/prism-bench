@@ -12,6 +12,7 @@ harness/settings.py):
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 from harness.settings import credentials_env
 
@@ -109,6 +110,8 @@ def build_adapter(
     env: dict | None = None,
     transport: Transport | None = None,
     timeout: int = 120,
+    api_key_file: str | None = None,
+    session_header: str | None = None,
 ) -> Adapter:
     """Сконструировать адаптер по имени. endpoint — из access.endpoint (для openai_compat;
     "env:ИМЯ" — из окружения); reasoning_effort — из access.reasoning_effort (Responses API:
@@ -154,7 +157,18 @@ def build_adapter(
             raise AdapterConfigError("адаптер openai_compat: не задан access.endpoint")
         # НАША правка: свой ключ канала, если задан (иначе общий, как у вендора). Заданное имя,
         # которого нет в окружении, — ошибка, а не тихий откат на общий ключ чужого канала.
-        if api_key_env:
+        if api_key_file:  # НАША правка (этап 6г): ключ выпускает сервис стенда, файлом
+            path = Path(api_key_file)
+            if not path.is_absolute():
+                from harness.loaders import PRISM
+
+                path = PRISM / path
+            if not path.is_file() or not path.read_text(encoding="utf-8").strip():
+                raise AdapterConfigError(
+                    f"{adapter_name} (access.api_key_file): нет ключа в {path} — сервис стенда не поднят?"
+                )
+            api_key = path.read_text(encoding="utf-8").strip()
+        elif api_key_env:
             api_key = _require(
                 {**os.environ, **env}, api_key_env, f"{adapter_name} (access.api_key_env)"
             )
@@ -167,6 +181,7 @@ def build_adapter(
             transport=transport,
             timeout=timeout,
             reasoning_effort=reasoning_effort,
+            session_header=session_header,
         )
 
     if adapter_name == "gigachat":

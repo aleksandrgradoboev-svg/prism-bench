@@ -86,4 +86,5 @@ defaults:
     deepseek_flash_41_1017: { temperature: 0.1, runs: 1 } # DeepSeek V4.1 Flash 1017 (снимок 17.10) через AITUNNEL
     mistral_large4:         { temperature: 0.1, runs: 1 } # Mistral Large 4 через AITUNNEL
     glm53_flash_litellm:    { temperature: 0.1, runs: 1 } # НАША: GLM 5.3 Flash через шлюз площадки (как glm53_flash)
+    naparnik:               { temperature: 0.1, runs: 1 } # НАША (этап 6г): Напарник через шлюз; temperature он не применяет
     glm53_litellm:          { temperature: 0.1, runs: 1 } # НАША: GLM 5.3 через шлюз площадки (как glm53)

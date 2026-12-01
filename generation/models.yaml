@@ -954,6 +954,22 @@ models:
       supports_seed: false
       supports_tools: true
 
+  naparnik:
+    id: "naparnik@code.1c.ai"
+    name: "1С:Напарник (публичный API, через шлюз стенда)"
+    vendor: 1c
+    weights: proprietary   # модель Напарника не названа (проба 30.11: признаки vLLM и открытой reasoning-модели)
+    released: "2026-12-01"   # публичный API — бета с 01.12.2026; версия модели не публикуется
+    access:
+      adapter: openai_compat
+      endpoint: "http://naparnik-gw:47831/v1"   # сервис compose naparnik-gw
+      api_key_file: work/naparnik/gateway.token   # токен выпускает сервис naparnik-gw при старте
+      session_header: x-session-id                 # свой диалог Напарника на каждый прогон
+      model: "naparnik"
+    capabilities:
+      context_window: 384000   # max_context_length API (замер 30.11 и 25.11)
+      supports_seed: false     # temperature/seed/max_tokens Напарник через API не применяет
+      supports_tools: true     # клиентские инструменты API (tools/role: tool), префикс client_ — шлюз
   glm53_litellm:
     id: "glm-5.3@litellm"
     name: "GLM 5.3 (шлюз площадки)"

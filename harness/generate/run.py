@@ -24,6 +24,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+import uuid
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
@@ -57,7 +58,19 @@ def _default_factory(model_key: str, entry: ModelEntry) -> Adapter:
         reasoning_effort=entry.access.reasoning_effort,
         api_key_env=entry.access.api_key_env,  # НАША правка: свой ключ канала
         extra_body=entry.access.extra_body,  # НАША правка: поля запроса канала
+        api_key_file=entry.access.api_key_file,  # НАША правка (этап 6г): ключ от сервиса стенда
+        session_header=entry.access.session_header,  # НАША правка (этап 6г): сессия на прогон
     )
+
+
+def _new_session(adapter, task_id: str, key: str, run_index: int) -> None:
+    """НАШЕ (этап 6г): своя сессия канала на каждый прогон, если канал её принимает (session_header).
+
+    Шлюз Напарника без неё склеивает диалоги по первому сообщению — повторы одной задачи слились бы
+    в один разговор, и второй прогон видел бы первый.
+    """
+    if getattr(adapter, "session_header", None):
+        adapter.session_id = f"prism-{task_id}-{key}-{run_index}-{uuid.uuid4().hex[:8]}"
 
 
 class GenerationRunner:
@@ -407,6 +420,7 @@ class GenerationRunner:
 
         hashes: list[str] = []
         for i, seed in enumerate(seeds):
+            _new_session(adapter, task.id, key, i)
             out = with_retry(
                 lambda seed=seed: adapter.chat(
                     entry.api_id,
@@ -542,6 +556,7 @@ class GenerationRunner:
         hashes: list[str] = []
         try:
             for i, seed in enumerate(self._seeds_for(key, entry)):
+                _new_session(adapter, task.id, key, i)
                 setup = AgentSetup(
                     config=cfg,
                     model_key=key,
