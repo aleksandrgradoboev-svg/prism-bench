@@ -7,3 +7,7 @@ services:
     dns:
       - ${PRISM_DNS_1:?PRISM_DNS_1 — внутренний DNS площадки (см. .env.example)}
       - ${PRISM_DNS_2:-${PRISM_DNS_1}}
+  agent-bismarck:   # этап 6в: сервер Бисмарка ходит к шлюзу моделей сам
+    dns:
+      - ${PRISM_DNS_1:?PRISM_DNS_1 — внутренний DNS площадки (см. .env.example)}
+      - ${PRISM_DNS_2:-${PRISM_DNS_1}}

@@ -1,0 +1,14 @@
+# Агент «Бисмарк» — сервер Бисмарка в сервисе compose agent-bismarck (docker/bismarck/), адаптер
+# harness/agents/bismarck.py. Модель — та же, что в манифесте (имя в API шлюза), навигатор — сервис стенда.
+# Версия сервера (GET /api/health) входит в отпечаток испытуемого, как версия навигатора.
+name: bismarck
+kind: bismarck
+url: env:PRISM_BISMARCK_URL|http://agent-bismarck:8443
+login: prism
+key_env: PRISM_BISMARCK_KEY
+timeout_s: 60
+# Бюджет хода со стороны призмы — только время (abort). Вызовы инструментов ограничивает сам сервер:
+# answerBudget в docker/bismarck/bismarck.json.tmpl — числа те же, что у встроенного цикла (agents/builtin.yaml),
+# чтобы руки отличались харнессом, а не пределами; равенство держит тест.
+budget:
+  wall_s: 600

@@ -141,6 +141,13 @@ class GenerationRunner:
             from harness.agents import registry as agent_registry
 
             self.agent_cfg = agent_registry.load(agent_name or "builtin")
+            if self.extra_tools and self.agent_cfg["kind"] != "builtin":
+                # MCP агента со своим сервером задаёт ЕГО конфиг (Бисмарк — mcp.json сервиса); молча
+                # прогнать без заказанного сервиса значило бы мерить не того испытуемого
+                raise ValueError(
+                    f"агент {self.agent_cfg['name']}: сервисы {[t['name'] for t in self.extra_tools]} "
+                    f"манифестом ему не подключаются — только встроенному циклу"
+                )
             if category in ("B", "T"):  # агенту без function calling инструменты навигатора не дать
                 no_tools = [
                     k for k in keys if not self.models[k].capabilities.get("supports_tools")
@@ -599,8 +606,11 @@ class GenerationRunner:
         finally:
             if provider is not None:
                 info = getattr(provider, "server_info", None) or {}
+                # агент со своим сервером (Бисмарк) ходит в навигатор сам — провайдер харнесса не
+                # подключался; версия тогда из опроса навигатора перед прогоном (отпечаток)
+                version = info.get("version") or getattr(self, "_nav_server", "").partition("@")[2]
                 tr.navigator = (
-                    f"{nav['name']}@{info.get('version', '?')}" if nav["kind"] != "spec" else "spec"
+                    f"{nav['name']}@{version or '?'}" if nav["kind"] != "spec" else "spec"
                 )
                 tr.navigator_failures = getattr(provider, "failures", 0)
                 close = getattr(provider, "close", None)
@@ -644,7 +654,13 @@ class GenerationRunner:
         from harness import subject as subj
 
         nav_ident = subj.navigator_identity(self.navigator) if keys else {}
+        self._nav_server = nav_ident.get("server", "")  # «имя@версия» — для записи пары (этап 6в)
         tools_ident = [subj.navigator_identity(t) for t in self.extra_tools] if keys else []
+        agent_ident: dict = {}
+        if keys and self.agent_cfg:  # этап 6в: сервер агента опрашивается до прогона, как навигатор
+            from harness.agents import registry as agent_registry
+
+            agent_ident = agent_registry.identity(self.agent_cfg)
         out: dict[str, str] = {}
         for key in keys:
             m = (
@@ -666,7 +682,7 @@ class GenerationRunner:
                 )
             )
             ident = subj.subject_identity(
-                m, self.models[key], self.params, nav_ident, self.prompts, tools_ident
+                m, self.models[key], self.params, nav_ident, self.prompts, tools_ident, agent_ident
             )
             fp = subj.fingerprint(ident)
             exp.subjects[key] = {"manifest": m.name, "fingerprint": fp, "identity": ident}

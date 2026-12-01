@@ -66,3 +66,6 @@ results/.measure_cache/
 
 # журналы режима grasp (локальные)
 .grasp/
+
+# Связка Бисмарка (этап 6в): приносит пользователь, docker/bismarck/prepare.ps1 — не в git
+docker/bismarck/bundle/
