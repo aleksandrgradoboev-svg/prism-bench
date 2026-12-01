@@ -124,6 +124,7 @@ def subject_identity(
     nav_ident: dict,
     prompts: dict,
     tools_ident: list[dict] | None = None,
+    agent_ident: dict | None = None,
 ) -> dict:
     """Каноническое описание испытуемого — то, что хэшируется в отпечаток.
 
@@ -145,6 +146,7 @@ def subject_identity(
             {
                 "name": manifest.agent,
                 "registry": _file_sha(PRISM / "agents" / f"{manifest.agent}.yaml"),
+                **(agent_ident or {}),  # этап 6в: версия сервера агента; у встроенного цикла пусто
             }
             if manifest.agent
             else None

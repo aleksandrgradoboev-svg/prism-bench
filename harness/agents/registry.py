@@ -15,9 +15,22 @@ AGENTS_DIR = PRISM / "agents"
 
 
 def _kinds() -> dict[str, type[AgentAdapter]]:
+    from .bismarck import BismarckAgent
     from .builtin import BuiltinLoopAgent
 
-    return {"builtin": BuiltinLoopAgent}
+    return {"builtin": BuiltinLoopAgent, "bismarck": BismarckAgent}
+
+
+def identity(cfg: dict) -> dict:
+    """Что агент сообщает о себе для отпечатка (версия сервера и т.п.); у встроенного цикла — ничего.
+
+    Опрос идёт до прогона: неподнятый сервер агента роняет эксперимент сразу, а не тихо на каждой паре.
+    """
+    if cfg.get("kind") == "bismarck":
+        from .bismarck import identity as bismarck_identity
+
+        return bismarck_identity(cfg)
+    return {}
 
 
 def load(name: str) -> dict:

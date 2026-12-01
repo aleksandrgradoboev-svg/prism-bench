@@ -18,3 +18,6 @@ venv
 .pytest_cache/
 .ruff_cache/
 *.egg-info/
+
+# Связка Бисмарка — только в своём контексте docker/bismarck/, не в образе харнесса
+docker/bismarck/bundle/

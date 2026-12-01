@@ -1,0 +1,11 @@
+# Испытуемый «glm53flash-gyrfalcon-bismarck»: агент Бисмарк (сервис agent-bismarck) на модели glm53_flash_litellm,
+# навигатор gyrfalcon стенда. Сравнивать с glm53flash-gyrfalcon-builtin — та же модель, тот же навигатор и те же
+# пределы ответа: отличается только харнесс.
+# Запуск: docker compose up -d navigator agent-bismarck
+#         prism generate --category B --subject subjects/glm53flash-gyrfalcon-bismarck.yaml
+model: glm53_flash_litellm
+navigator: gyrfalcon
+edition: agent
+agent: bismarck
+skills: null   # этап 7
+rules: null

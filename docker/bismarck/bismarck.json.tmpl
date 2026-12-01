@@ -1,0 +1,35 @@
+{
+  "model": {
+    "provider": "litellm",
+    "id": "${MODEL}",
+    "baseUrl": "${LITELLM_BASE_URL}",
+    "contextWindow": 128000,
+    "maxTokens": 4000,
+    "caFile": "${CA_FILE}"
+  },
+  "skillsDir": "C:\\run\\skills",
+  "skillPaths": ["C:\\run\\skills\\gyrfalcon"],
+  "agentsDir": "C:\\run\\agents",
+  "answerBudget": { "maxToolCalls": 24, "maxSeconds": 600, "maxRepeats": 3 },
+  "server": {
+    "listen": "0.0.0.0:8443",
+    "plainHTTP": true,
+    "dataDir": "data",
+    "usersFile": "users.json",
+    "llmKeysFile": "llm-keys.json",
+    "workspaceRoots": ["workspaces"],
+    "localProjectsRoot": "local",
+    "sandbox": { "shell": "C:\\Program Files\\PowerShell\\7\\pwsh.exe" }
+  },
+  "projects": [
+    {
+      "id": "prism",
+      "title": "Стенд prism-bench",
+      "description": "служебный: объявляет навигатор стенда; прогоны идут в локальных проектах",
+      "nav_skill": "gyrfalcon",
+      "nav_url": "${NAV_URL}",
+      "gyrfalcon_index": "${NAV_INDEX}",
+      "workspace": "C:\\run\\workspaces\\prism"
+    }
+  ]
+}

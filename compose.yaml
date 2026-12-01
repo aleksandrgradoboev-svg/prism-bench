@@ -141,6 +141,30 @@ services:
       runcode:
         ipv4_address: 172.30.90.11
 
+  # АГЕНТ «БИСМАРК» (этап 6в): сервер Бисмарка — сменный слой «агент» (agents/bismarck.yaml). Харнесс говорит с
+  # ним по HTTP; на каждый ход — свой локальный проект с пустым рабочим пространством. Связку приносит
+  # пользователь: pwsh docker/bismarck/prepare.ps1 -Repo <клон bismarck> -Tag <выпуск>.
+  #   docker compose build agent-bismarck
+  #   docker compose up -d navigator agent-bismarck      # ключи: LITELLM_API_KEY в окружении, PRISM_BISMARCK_KEY в .env
+  # Модель и навигатор — те же, что у встроенного цикла: руки отличаются харнессом.
+  agent-bismarck:
+    build:
+      context: ./docker/bismarck
+    image: prism-agent-bismarck:dev
+    isolation: ${PRISM_ISOLATION:-hyperv}
+    hostname: agent-bismarck
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      LITELLM_API_KEY: ${LITELLM_API_KEY:-}
+      PRISM_NAVIGATOR_URL: ${PRISM_NAVIGATOR_URL:-http://navigator:8788/mcp}
+    volumes:
+      - type: bind
+        source: ./certs
+        target: C:\certs
+        read_only: true
+
   navigator-index:
     image: prism-navigator-gyrfalcon:0.1.27
     isolation: ${PRISM_ISOLATION:-hyperv}
