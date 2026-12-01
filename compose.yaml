@@ -1,0 +1,52 @@
+# PRISM-bench: сервисы стенда (Windows-контейнеры, Docker Engine на Windows).
+#
+#   copy .env.example .env      # адрес и ключ шлюза моделей, CA, DNS — см. комментарии там
+#   docker compose build harness
+#   docker compose run --rm harness <команда prism>          # напр.: list models
+#
+# Сменные слои (навигатор, учебная платформа, агенты) добавляются сюда отдельными сервисами
+# на следующих этапах; харнесс о них знает только адрес из окружения.
+#
+# Сеть площадки за VPN: Windows резолвит внутренние имена политикой NRPT, а в контейнер она НЕ
+# передаётся — внутренние DNS задаются явно файлом compose.dns.yaml (подключается через
+# COMPOSE_FILE в .env). Без VPN он не нужен.
+
+name: prism
+
+services:
+  harness:
+    build:
+      context: .
+      dockerfile: docker/harness.windows.Dockerfile
+    image: prism-harness:dev
+    # hyperv — изоляция по умолчанию на клиентской Windows (process там не поддерживается).
+    isolation: ${PRISM_ISOLATION:-hyperv}
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # Внутри контейнера CA площадки лежит в томе certs/ — путь хоста из .env здесь не годится.
+      PRISM_CA_BUNDLE: ${PRISM_CA_FILE:+C:/certs/${PRISM_CA_FILE}}
+    volumes:
+      - type: bind
+        source: ./results
+        target: C:\prism\results
+      - type: bind
+        source: ./work
+        target: C:\prism\work
+      - type: bind
+        source: ./certs
+        target: C:\certs
+        read_only: true
+
+  # Харнесс поверх учебной платформы 1С — категория B исполняется внутри контейнера (local_runner).
+  # Образ платформы собирается заранее и отдельно: дистрибутив 1С не редистрибутируется, каждый
+  # скачивает его сам (см. шапку docker/onec-training.windows.Dockerfile).
+  harness-onec:
+    extends: harness
+    build:
+      args:
+        BASE_IMAGE: ${PRISM_ONEC_IMAGE:-prism-onec-training:8.5.4.2072}
+    image: prism-harness-onec:dev
+    environment:
+      PRISM_ONEC_RUNNER: local

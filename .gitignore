@@ -46,6 +46,8 @@ site/
 .env
 *.env
 !*.env.example
+# CA площадки и прочие сертификаты для контейнеров — томом (compose), не в репозиторий
+certs/
 
 # IDE / OS
 .idea/
