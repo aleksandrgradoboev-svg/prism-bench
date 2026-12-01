@@ -67,7 +67,9 @@ class Fake:
                         if item is None:
                             return  # обрыв: соединение закрывается без done
                         ev, data = item
-                        self.wfile.write(f"event: {ev}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n".encode())
+                        self.wfile.write(
+                            f"event: {ev}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n".encode()
+                        )
                         self.wfile.flush()
                     return
                 if self.path == "/api/sessions/s1":
