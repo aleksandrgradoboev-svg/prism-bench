@@ -94,7 +94,7 @@ services:
     build:
       context: .
       dockerfile: docker/navigator-gyrfalcon.Dockerfile
-    image: prism-navigator-gyrfalcon:0.1.26
+    image: prism-navigator-gyrfalcon:0.1.27
     isolation: ${PRISM_ISOLATION:-hyperv}
     hostname: navigator
     volumes:
@@ -104,7 +104,7 @@ services:
         read_only: true
 
   navigator-index:
-    image: prism-navigator-gyrfalcon:0.1.26
+    image: prism-navigator-gyrfalcon:0.1.27
     isolation: ${PRISM_ISOLATION:-hyperv}
     network_mode: none
     entrypoint: ["powershell", "-NoLogo", "-NoProfile", "-File", "C:\\gyrfalcon\\navigator-index.ps1"]
