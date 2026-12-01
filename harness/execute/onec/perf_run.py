@@ -258,7 +258,9 @@ TECHLOG_EMPTY = "техжурнал пуст"
 PERF_CACHE_VERSION = "1"
 
 
-def _perf_key(candidate_code: str, task_dir: Path, perf: dict, n: int, entry: str) -> str | None:
+def _perf_key(
+    candidate_code: str, task_dir: Path, perf: dict, n: int, entry: str, tool: str = DOCKER_IMAGE
+) -> str | None:
     """Ключ нагрузочного замера: код + файлы задачи + профиль + размер базы + версия сборки.
 
     Разбор кэшируется вместе с результатом, поэтому в ключ входит и версия смысла замера:
@@ -270,7 +272,7 @@ def _perf_key(candidate_code: str, task_dir: Path, perf: dict, n: int, entry: st
             PERF_CACHE_VERSION,
             candidate_code,
             entry,
-            DOCKER_IMAGE,
+            tool,  # НАША правка: инструмент замера (образ вендора или локальная платформа)
             str(n),
             repr(sorted(perf.items())),
         ]
@@ -292,6 +294,14 @@ def measure_db_ops(
     entry_patterns: list[str],
 ) -> DbOpsResult:
     """Замерить обращения кандидата к данным на базе размера n (техжурнал + атрибуция по Context)."""
+    # НАША правка: на локальном раннере — локальный замер (только в контейнере, см. local_perf)
+    from harness.execute.onec import local_runner
+
+    if local_runner.enabled():
+        from harness.execute.onec.local_perf import measure_db_ops_local
+
+        return measure_db_ops_local(candidate_code, task_dir, perf, n, work_dir, entry_patterns)
+
     entry = detect_entry_point(candidate_code, entry_patterns)
     if entry is None:
         return DbOpsResult(size=n, note="в коде кандидата нет функции")

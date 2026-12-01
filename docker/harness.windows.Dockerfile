@@ -42,6 +42,37 @@ RUN $url = \"https://github.com/astral-sh/uv/releases/download/$env:UV_VERSION/u
     uv --version; `
     uv python install $env:PYTHON_VERSION
 
+# Инструменты осей — те же версии, что у вендорских Linux-образов (docker/onescript.Dockerfile,
+# docker/bsl-ls.Dockerfile), но Windows-сборки: в Windows-контейнере их Linux-образы не запустить.
+# Харнесс зовёт их в локальном режиме (PRISM_RUNNER=local, PRISM_BSL=local) по путям tools/ — как
+# на машине разработчика. Хэши — из релизов на GitHub (поле digest), JRE сверен ещё с API Adoptium.
+#   OneScript win-x64 — самодостаточный (.NET внутри), ставить .NET не нужно;
+#   BSL LS — exec-jar под Java 21; JRE — Eclipse Temurin.
+ARG ONESCRIPT_VERSION=2.0.1
+ARG ONESCRIPT_SHA256=e3888ed237f91e91949057d5c72913bcd264e1cc3e3a108ca7b32f8db41d2e54
+ARG BSL_LS_VERSION=0.29.0
+ARG BSL_LS_SHA256=d6fa9ad638ba51855e260b88ad1f8ce4e602385845a4ee43600d148f779bcf0b
+ARG JRE_TAG=jdk-21.0.13.1%2B2
+ARG JRE_FILE=OpenJDK21U-jre_x64_windows_hotspot_21.0.13.1_2.zip
+ARG JRE_SHA256=e15ee1e54a5a3b38027a09cedfa87bc3348d7dd3ce50866dd3d9671d7fffc6c1
+
+ENV PRISM_JAVA=C:\jre\bin\java.exe
+
+RUN function Get-Pinned($url, $sha, $out) { `
+        Invoke-WebRequest $url -OutFile $out -UseBasicParsing; `
+        $got = (Get-FileHash $out -Algorithm SHA256).Hash.ToLower(); `
+        if ($got -ne $sha) { throw \"SHA256 не сошёлся для ${url}: $got\" } }; `
+    New-Item -ItemType Directory -Force C:\prism\tools | Out-Null; `
+    Get-Pinned \"https://github.com/EvilBeaver/OneScript/releases/download/v$env:ONESCRIPT_VERSION/OneScript-$env:ONESCRIPT_VERSION-win-x64.zip\" $env:ONESCRIPT_SHA256 C:\os.zip; `
+    Expand-Archive C:\os.zip -DestinationPath C:\prism\tools\onescript; Remove-Item C:\os.zip; `
+    if (-not (Test-Path C:\prism\tools\onescript\bin\oscript.exe)) { throw 'oscript.exe не на месте (tools\onescript\bin)' }; `
+    Get-Pinned \"https://github.com/1c-syntax/bsl-language-server/releases/download/v$env:BSL_LS_VERSION/bsl-language-server-$env:BSL_LS_VERSION-exec.jar\" $env:BSL_LS_SHA256 \"C:\prism\tools\bsl-language-server-$env:BSL_LS_VERSION-exec.jar\"; `
+    Get-Pinned \"https://github.com/adoptium/temurin21-binaries/releases/download/$env:JRE_TAG/$env:JRE_FILE\" $env:JRE_SHA256 C:\jre.zip; `
+    Expand-Archive C:\jre.zip -DestinationPath C:\jre-x; Remove-Item C:\jre.zip; `
+    Move-Item (Get-ChildItem C:\jre-x -Directory | Select-Object -First 1).FullName C:\jre; Remove-Item C:\jre-x; `
+    & C:\prism\tools\onescript\bin\oscript.exe -version; `
+    & $env:PRISM_JAVA -version
+
 WORKDIR C:\prism
 
 # Сначала только описание зависимостей — слой с пакетами переживает правки кода.

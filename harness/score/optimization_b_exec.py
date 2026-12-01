@@ -46,16 +46,18 @@ def score_o_b_exec(
     entry_patterns: list[str],
 ) -> OptBExecResult:
     """Прогнать кандидата на лесенке perf.sizes (размер базы), оценить класс роста обращений к СУБД."""
-    # НАША правка: замер O-исп(B) сидит на техжурнале В КОНТЕЙНЕРЕ (logcfg.xml в
-    # /opt/1cv8t/conf читает только тот процесс). На хосте logcfg подхватили бы ВСЕ
-    # процессы 1С машины, включая живые базы, — на локальном раннере ось честно не
-    # измерена, а не сломана. Отдельная реализация — задача prism-own-tools.
+    # НАША правка: замер O-исп(B) сидит на техжурнале, а logcfg.xml платформа читает из
+    # общего каталога conf. На хосте его подхватили бы ВСЕ процессы 1С машины, включая
+    # живые базы, — там ось честно не измерена, а не сломана. Внутри Windows-контейнера
+    # (сервис harness-onec, PRISM_ONEC_TECHLOG=1) conf ничей, кроме нашего: меряем
+    # локально (harness/execute/onec/local_perf.py).
     from harness.execute.onec import local_runner
+    from harness.execute.onec.local_perf import techlog_allowed
 
-    if local_runner.enabled():
+    if local_runner.enabled() and not techlog_allowed():
         return OptBExecResult(
             score=None,
-            note="O-исп(B): на локальном раннере не меряется (техжурнал = докер-специфика)",
+            note="O-исп(B): на хосте не меряется (техжурнал — только в контейнере, PRISM_ONEC_TECHLOG=1)",
         )
 
     if not isinstance(perf, dict):

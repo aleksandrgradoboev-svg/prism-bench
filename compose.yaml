@@ -13,6 +13,15 @@
 
 name: prism
 
+# Сеть — стандартная `nat` Docker на Windows, а не своя `prism_default`. Своя сеть = новый виртуальный
+# адаптер хоста со случайным именем; сетевые экраны (у нас Dr.Web) правила к нему не применяют, и
+# контейнер молча не достаёт до шлюза (ConnectTimeout при живом DNS, 01.12.2026). Правило для `nat`
+# настраивается один раз.
+networks:
+  default:
+    name: nat
+    external: true
+
 services:
   harness:
     build:
@@ -39,14 +48,34 @@ services:
         target: C:\certs
         read_only: true
 
-  # Харнесс поверх учебной платформы 1С — категория B исполняется внутри контейнера (local_runner).
+  # ОЦЕНКА: харнесс поверх учебной платформы 1С, все оси исполняются внутри контейнера
+  # (1С — local_runner, OneScript и BSL LS — из образа). Здесь исполняется код, написанный моделью,
+  # поэтому сервис намеренно БЕЗ СЕТИ и БЕЗ .env — ключа шлюза в этом контейнере нет вовсе
+  # (harness/execute/sandbox.py, решение 01.12.2026). Генерация (сеть + ключ) — сервис harness.
+  #   docker compose run --rm harness generate …      # модели пишут кандидатов в results/
+  #   docker compose run --rm harness-onec score …    # оценка без сети
   # Образ платформы собирается заранее и отдельно: дистрибутив 1С не редистрибутируется, каждый
   # скачивает его сам (см. шапку docker/onec-training.windows.Dockerfile).
   harness-onec:
-    extends: harness
     build:
+      context: .
+      dockerfile: docker/harness.windows.Dockerfile
       args:
         BASE_IMAGE: ${PRISM_ONEC_IMAGE:-prism-onec-training:8.5.4.2072}
     image: prism-harness-onec:dev
+    isolation: ${PRISM_ISOLATION:-hyperv}
+    network_mode: none
     environment:
       PRISM_ONEC_RUNNER: local
+      PRISM_RUNNER: local # OneScript (оси M, O-исп категории A)
+      PRISM_BSL: local # BSL LS (оси S, O)
+      # Техжурнал для оси O: conf платформы в контейнере ничей, кроме нашего. На хосте НЕ задавать —
+      # logcfg.xml подхватили бы все процессы 1С машины.
+      PRISM_ONEC_TECHLOG: "1"
+    volumes:
+      - type: bind
+        source: ./results
+        target: C:\prism\results
+      - type: bind
+        source: ./work
+        target: C:\prism\work

@@ -510,7 +510,17 @@ def _check_instruments() -> Section:
     else:
         items.append(("warn", f"S/O: {bsl_ls.unavailable_reason()} — оси не измеряются"))
     if onec.available():
-        items.append(("ok", f"S/M/P кат. B (1С): docker-образ {onec.DOCKER_IMAGE}"))
+        # НАША правка: на локальном раннере называем найденную платформу, а не образ вендора
+        from harness.execute.onec import local_runner
+        from harness.execute.onec.local_perf import techlog_allowed
+
+        if local_runner.enabled():
+            o_b = "O-исп по техжурналу" if techlog_allowed() else "O-исп не меряется (хост)"
+            items.append(
+                ("ok", f"S/M/P кат. B (1С): локально {local_runner.find_platform()} · {o_b}")
+            )
+        else:
+            items.append(("ok", f"S/M/P кат. B (1С): docker-образ {onec.DOCKER_IMAGE}"))
     else:
         items.append(("warn", f"M/P кат. B: {onec.unavailable_reason()}"))
     return {"title": "Инструменты по осям", "items": items}
