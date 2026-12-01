@@ -1,0 +1,12 @@
+# Испытуемый «glm53flash-gyrfalcon-builtin-runcode»: встроенный агентный цикл, glm53_flash_litellm,
+# навигатор gyrfalcon + исполнитель run_code (сервис run-code). Ступень лесенки этапа 6: сравнивать с
+# glm53flash-gyrfalcon-builtin — отличаются ровно слоем tools.
+# Запуск: docker compose up -d navigator run-code
+#         prism generate --category B --subject subjects/glm53flash-gyrfalcon-builtin-runcode.yaml
+model: glm53_flash_litellm
+navigator: gyrfalcon
+edition: agent
+agent: builtin
+tools: [run-code]
+skills: null   # этап 7
+rules: null

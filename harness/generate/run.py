@@ -79,6 +79,7 @@ class GenerationRunner:
         params: dict | None = None,
         navigator: str | None = None,
         agent: str | None = None,
+        tools: list[str] | None = None,
     ):
         from harness.navigators import registry as nav_registry
 
@@ -86,6 +87,8 @@ class GenerationRunner:
         self.navigator = nav_registry.load(navigator or nav_registry.DEFAULT)
         self.agent_name = agent  # НАШЕ (этап 6): агент издания agent — agents/<имя>.yaml
         self.agent_cfg: dict | None = None
+        # НАШЕ (этап 6б): дополнительные MCP-сервисы испытуемого (run_code и т.п.) — navigators/<имя>.yaml
+        self.extra_tools = [nav_registry.load(n) for n in (tools or [])]
         self.adapter_factory = adapter_factory
         self.results_dir = results_dir or (PRISM / "results")
         self.distractors = (
@@ -147,6 +150,11 @@ class GenerationRunner:
                         f"издание {edition_name}: модели без supports_tools не годятся агенту: "
                         f"{', '.join(no_tools)}"
                     )
+        elif self.extra_tools:
+            raise ValueError(
+                f"сервисы {[t['name'] for t in self.extra_tools]} даются только агенту: "
+                f"издание {edition_name} — {edition.mode}"
+            )
         elif agent_name:
             raise ValueError(
                 f"агент {agent_name!r} задан, а издание {edition_name} — {edition.mode}: "
@@ -496,8 +504,6 @@ class GenerationRunner:
 
         nav, provider = self.navigator, None
         if category in ("B", "T"):
-            from harness.navigators.registry import make_provider
-
             spec = yaml.safe_load((task.dir / "config_spec.yaml").read_text(encoding="utf-8"))
             if self.distractors:
                 if nav["kind"] != "spec":
@@ -507,10 +513,13 @@ class GenerationRunner:
                 from harness.synthconfig import add_distractors
 
                 spec = add_distractors(spec, **self.distractors)
-            provider = make_provider(nav, task.id, spec)
+            from harness.navigators.registry import make_tools_provider
+
+            provider = make_tools_provider(nav, self.extra_tools, task.id, spec)
         system = self.prompts.get(category, "")
-        if provider is not None and cfg.get("system_suffix"):
-            system = f"{system}\n\n{cfg['system_suffix']}"
+        if provider is not None:
+            hints = [cfg.get("system_suffix")] + [t.get("system_hint") for t in self.extra_tools]
+            system = "\n\n".join([system, *[h for h in hints if h]])
 
         def chat(messages, **kw):
             return with_retry(
@@ -635,6 +644,7 @@ class GenerationRunner:
         from harness import subject as subj
 
         nav_ident = subj.navigator_identity(self.navigator) if keys else {}
+        tools_ident = [subj.navigator_identity(t) for t in self.extra_tools] if keys else []
         out: dict[str, str] = {}
         for key in keys:
             m = (
@@ -643,6 +653,7 @@ class GenerationRunner:
                         "model": key,
                         # агент по умолчанию тоже слой: в отпечаток — тот, что реально загружен
                         "agent": self.agent_cfg["name"] if self.agent_cfg else manifest.agent,
+                        "tools": [t["name"] for t in self.extra_tools] or None,
                     }
                 )
                 if manifest is not None
@@ -651,9 +662,12 @@ class GenerationRunner:
                     navigator=self.navigator["name"],
                     edition=edition_name,
                     agent=self.agent_cfg["name"] if self.agent_cfg else None,
+                    tools=[t["name"] for t in self.extra_tools] or None,
                 )
             )
-            ident = subj.subject_identity(m, self.models[key], self.params, nav_ident, self.prompts)
+            ident = subj.subject_identity(
+                m, self.models[key], self.params, nav_ident, self.prompts, tools_ident
+            )
             fp = subj.fingerprint(ident)
             exp.subjects[key] = {"manifest": m.name, "fingerprint": fp, "identity": ident}
             out[key] = fp
