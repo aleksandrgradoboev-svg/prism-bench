@@ -79,3 +79,33 @@ services:
       - type: bind
         source: ./work
         target: C:\prism\work
+
+  # НАВИГАТОР (этап 3): сменный MCP-слой испытуемого. Индекс — на задачу (work/nav/idx/<id>.db), имя
+  # проекта = id задачи; генерация с ним: `harness generate … --navigator gyrfalcon` (navigators/gyrfalcon.yaml).
+  #   docker compose run --rm harness-onec nav-src     # выгрузки задач (нужна платформа)
+  #   docker compose run --rm navigator-index          # индексы
+  #   docker compose up -d navigator                   # сервер, http://navigator:8788/mcp внутри сети nat
+  # Наружу навигатор не ходит; порт хосту не публикуется — к нему обращаются только контейнеры стенда.
+  navigator:
+    build:
+      context: .
+      dockerfile: docker/navigator-gyrfalcon.Dockerfile
+    image: prism-navigator-gyrfalcon:0.1.26
+    isolation: ${PRISM_ISOLATION:-hyperv}
+    hostname: navigator
+    volumes:
+      - type: bind
+        source: ./work/nav
+        target: C:\nav
+        read_only: true
+
+  navigator-index:
+    image: prism-navigator-gyrfalcon:0.1.26
+    isolation: ${PRISM_ISOLATION:-hyperv}
+    network_mode: none
+    entrypoint: ["powershell", "-NoLogo", "-NoProfile", "-File", "C:\\gyrfalcon\\navigator-index.ps1"]
+    command: []
+    volumes:
+      - type: bind
+        source: ./work/nav
+        target: C:\nav

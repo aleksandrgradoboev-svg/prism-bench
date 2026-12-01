@@ -11,7 +11,19 @@ from abc import ABC, abstractmethod
 
 
 class MetadataProvider(ABC):
-    """Источник метаданных как набор вызываемых инструментов."""
+    """Источник метаданных как набор вызываемых инструментов.
+
+    НАША правка (этап 3, сменный навигатор): три свойства, которыми загрузчик раньше владел сам и
+    знал при этом имена инструментов спек-провайдера. Умолчания — ровно прежнее поведение вендора,
+    поэтому SpecMetadataProvider и издание core не меняются; сквозной MCP-провайдер их переопределяет.
+    """
+
+    caps_objects: bool = True  # загрузчик останавливается после max_objects собранных структур
+    system_prompt: str | None = None  # None — системный промпт загрузчика (вендорский)
+
+    def collects(self, tool: str, result: str) -> bool:
+        """Класть ли результат вызова в контекст генерации (вендор: только найденные структуры)."""
+        return tool == "get_object_structure" and "не найден" not in result
 
     @abstractmethod
     def tools(self) -> list[dict]:

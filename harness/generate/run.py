@@ -77,7 +77,12 @@ class GenerationRunner:
         pricing: PriceTable | None = None,
         models: dict | None = None,
         params: dict | None = None,
+        navigator: str | None = None,
     ):
+        from harness.navigators import registry as nav_registry
+
+        # НАША правка (этап 3): навигатор метаданных для B/T — navigators/<имя>.yaml
+        self.navigator = nav_registry.load(navigator or nav_registry.DEFAULT)
         self.adapter_factory = adapter_factory
         self.results_dir = results_dir or (PRISM / "results")
         self.distractors = (
@@ -334,6 +339,9 @@ class GenerationRunner:
             context_text = ctx.context_text
             tr.context_loaded = bool(ctx.objects_loaded)
             tr.context_objects = ctx.objects_loaded
+            tr.navigator = getattr(ctx, "navigator", "")
+            tr.context_tool_calls = ctx.tool_calls
+            tr.navigator_failures = getattr(ctx, "navigator_failures", 0)
             _, _, ctx_cost = self._cost(entry.id, ctx.tokens_input, ctx.tokens_output)
             tr.context_analysis_cost = ctx_cost
 
@@ -456,16 +464,29 @@ class GenerationRunner:
         budget = int(
             entry.capabilities.get("context_window", 15000)
         )  # бюджет контекста — из окна модели
-        # Источник метаданных — вендорский синтетический спек. Сменный навигатор (MCP) встаёт
-        # сюда реестром navigators/ (этап 3 плана); прежний RLM-провайдер снят.
-        provider = SpecMetadataProvider(spec)
+        # НАША правка (этап 3): источник метаданных — навигатор из реестра navigators/
+        # (по умолчанию вендорский спек, издание core как у вендора).
+        from harness.navigators.registry import make_provider
+
+        nav = self.navigator
+        if nav["kind"] != "spec" and self.distractors:
+            # индекс навигатора собран по чистому спеку (prism nav-src): с дистракторами модель
+            # искала бы в одной конфигурации, а исполнялась бы в другой
+            raise ValueError("навигатор MCP несовместим с дистракторами: индекс собран без них")
+        provider = make_provider(nav, task.id, spec)
         if journal is not None:  # НАША T: обёртка ведёт журнал вызовов, провайдер не меняется
             from harness.truth.false_refs import RecordingProvider
 
             provider = RecordingProvider(provider, journal)
         loader = AgenticContextLoader(adapter, provider, entry.api_id, max_context_chars=budget)
         try:
-            return loader.load(task.prompt)
+            ctx = loader.load(task.prompt)
+            info = getattr(provider, "server_info", None) or {}
+            ctx.navigator = (
+                f"{nav['name']}@{info.get('version', '?')}" if nav["kind"] != "spec" else "spec"
+            )
+            ctx.navigator_failures = getattr(provider, "failures", 0)
+            return ctx
         finally:
             close = getattr(provider, "close", None)
             if close:

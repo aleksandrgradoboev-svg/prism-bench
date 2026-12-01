@@ -1,0 +1,4 @@
+# Вендорский навигатор: синтетический спек задачи в процессе харнесса (harness/generate/context/spec_provider.py).
+# Умолчание — издание core идёт ровно как у вендора.
+name: spec
+kind: spec
