@@ -1,0 +1,10 @@
+# Испытуемый «glm53flash-gyrfalcon-builtin»: модель glm53_flash_litellm во встроенном агентном цикле
+# призмы, навигатор gyrfalcon. Сравнивать с glm53flash-gyrfalcon (издание core: тот же навигатор,
+# сбор контекста отдельно от кодогенерации).
+# Запуск: prism generate --category B --subject subjects/glm53flash-gyrfalcon-builtin.yaml
+model: glm53_flash_litellm
+navigator: gyrfalcon
+edition: agent
+agent: builtin
+skills: null   # этап 7
+rules: null

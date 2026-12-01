@@ -1,0 +1,13 @@
+# ИЗДАНИЕ AGENT (НАШЕ, этап 6): испытуемый — агент из agents/<имя>.yaml (манифест: поле agent).
+# Агент сам ведёт разговор с моделью и навигатором и отдаёт итоговый ответ; оценка — та же, что в core.
+# Каждое поле потребляется кодом:
+#   mode             → harness/generate/run.py (agent: ход агента вместо одной кодогенерации)
+#   context          → harness/generate/run.py (tools: инструменты навигатора — агенту, а не загрузчику)
+#   scorers          → harness/orchestrate.py
+#   leaderboard_view → harness/orchestrate.py
+
+name: agent
+mode: agent
+context: tools
+scorers: [syntax, meaning, optimization, platform]
+leaderboard_view: quality

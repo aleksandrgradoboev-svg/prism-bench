@@ -78,11 +78,14 @@ class GenerationRunner:
         models: dict | None = None,
         params: dict | None = None,
         navigator: str | None = None,
+        agent: str | None = None,
     ):
         from harness.navigators import registry as nav_registry
 
         # НАША правка (этап 3): навигатор метаданных для B/T — navigators/<имя>.yaml
         self.navigator = nav_registry.load(navigator or nav_registry.DEFAULT)
+        self.agent_name = agent  # НАШЕ (этап 6): агент издания agent — agents/<имя>.yaml
+        self.agent_cfg: dict | None = None
         self.adapter_factory = adapter_factory
         self.results_dir = results_dir or (PRISM / "results")
         self.distractors = (
@@ -122,13 +125,33 @@ class GenerationRunner:
         manifest=None,  # НАШЕ (этап 5): subject.Manifest из --subject; без него — неявный
     ) -> ExperimentResult:
         edition = load_edition(edition_name)
-        if edition.mode != "single-shot":  # издание.mode — одна кодогенерация на прогон
+        if edition.mode not in ("single-shot", "agent"):  # НАШЕ (этап 6): agent — ход агента
             raise NotImplementedError(
                 f"издание {edition_name}: mode={edition.mode!r} не реализован "
-                f"(поддержан single-shot)"
+                f"(поддержаны single-shot, agent)"
             )
         tasks = [t for t in load_tasks(category=category) if task_ids is None or t.id in task_ids]
         keys = [k for k in (model_keys or list(self.models)) if k in self.models]
+        agent_name = self.agent_name or (manifest.agent if manifest is not None else None)
+        self.agent_cfg = None  # от прошлого эксперимента этого раннера агент не наследуется
+        if edition.mode == "agent":
+            from harness.agents import registry as agent_registry
+
+            self.agent_cfg = agent_registry.load(agent_name or "builtin")
+            if category in ("B", "T"):  # агенту без function calling инструменты навигатора не дать
+                no_tools = [
+                    k for k in keys if not self.models[k].capabilities.get("supports_tools")
+                ]
+                if no_tools:
+                    raise ValueError(
+                        f"издание {edition_name}: модели без supports_tools не годятся агенту: "
+                        f"{', '.join(no_tools)}"
+                    )
+        elif agent_name:
+            raise ValueError(
+                f"агент {agent_name!r} задан, а издание {edition_name} — {edition.mode}: "
+                f"агента ведёт только издание с mode: agent"
+            )
         runs_per = max((self._runs_for(k) for k in keys), default=0)
 
         exp_name = resume or f"experiment_{category}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
@@ -180,7 +203,10 @@ class GenerationRunner:
             if sem:
                 sem.acquire()
             try:
-                tr = self._run_pair(task, key, self.models[key], category, edition.context)
+                if edition.mode == "agent":
+                    tr = self._run_pair_agent(task, key, self.models[key], category)
+                else:
+                    tr = self._run_pair(task, key, self.models[key], category, edition.context)
             except Exception as e:  # noqa: BLE001 — пара упала жёстко: не роняем прогон
                 self._progress(
                     f"  ● {task.name} · {self.models[key].name}: {e} — resume повторит",
@@ -441,6 +467,151 @@ class GenerationRunner:
         tr.calculate_aggregates()
         return tr
 
+    # ── одна пара в издании agent (НАШЕ, этап 6) ──────────────────────────────────
+    def _run_pair_agent(self, task: Task, key: str, entry: ModelEntry, category: str) -> TaskResult:
+        """Пара (задача, модель) ходом агента: на каждый seed — свой ход по контракту run_agent.
+
+        Навигатор открывается раз на пару (как в core); агент получает его инструменты, итоговый
+        ответ агента идёт в оценку так же, как ответ single-shot. Невалидный ход (сбой стенда) —
+        success=False: в баллы не идёт, а пара без единого успешного хода не пишется и resume её
+        повторит (как сетевой сбой в core).
+        """
+        from harness.agents import AgentSetup, AgentTask, run_agent
+        from harness.agents import registry as agent_registry
+        from harness.subject import answered_mismatch
+
+        cfg = self.agent_cfg or {}
+        adapter = self.adapter_factory(key, entry)
+        tr = TaskResult(
+            task_id=task.id,
+            task_name=task.name,
+            model_id=entry.id,
+            model_name=entry.name,
+            subject_fingerprint=getattr(self, "_fingerprints", {}).get(key, ""),
+        )
+        mp = self.params.get("model_params", {}).get(key, {})
+        temperature = mp.get("temperature", 0.0)
+        max_tokens = mp.get("max_tokens") or self.params.get("max_tokens", 4096)
+        budget = agent_registry.budget(cfg, max_tokens)
+
+        nav, provider = self.navigator, None
+        if category in ("B", "T"):
+            from harness.navigators.registry import make_provider
+
+            spec = yaml.safe_load((task.dir / "config_spec.yaml").read_text(encoding="utf-8"))
+            if self.distractors:
+                if nav["kind"] != "spec":
+                    raise ValueError(
+                        "навигатор MCP несовместим с дистракторами: индекс собран без них"
+                    )
+                from harness.synthconfig import add_distractors
+
+                spec = add_distractors(spec, **self.distractors)
+            provider = make_provider(nav, task.id, spec)
+        system = self.prompts.get(category, "")
+        if provider is not None and cfg.get("system_suffix"):
+            system = f"{system}\n\n{cfg['system_suffix']}"
+
+        def chat(messages, **kw):
+            return with_retry(
+                lambda: adapter.chat(entry.api_id, messages, **kw),
+                retries=self.retries,
+                base_delay=self.retry_base_delay,
+                sleep=self._sleep,
+                on_retry=lambda n, err, d: self._progress(
+                    f"  ↻ {task.id}×{key} попытка {n}: {err} — пауза {d:.0f}с", style="dim"
+                ),
+            )
+
+        hashes: list[str] = []
+        try:
+            for i, seed in enumerate(self._seeds_for(key, entry)):
+                setup = AgentSetup(
+                    config=cfg,
+                    model_key=key,
+                    model_api_id=entry.api_id,
+                    chat=chat,
+                    model_entry=entry,
+                    tools=provider,
+                    navigator=nav if provider is not None else None,
+                )
+                atask = AgentTask(
+                    id=task.id,
+                    category=category,
+                    prompt=task.prompt,
+                    system=system,
+                    seed=seed,
+                    temperature=temperature,
+                )
+                o = run_agent(agent_registry.make_agent(cfg), setup, atask, budget)
+                ci, co, ct = self._cost(entry.id, o.tokens_input, o.tokens_output)
+                run = RunResult(
+                    run_index=i,
+                    seed=seed,
+                    temperature=temperature,
+                    success=not o.invalid,
+                    response=o.answer,
+                    tokens_input=o.tokens_input,
+                    tokens_output=o.tokens_output,
+                    tokens_total=o.tokens_input + o.tokens_output,
+                    tokens_reasoning=o.tokens_reasoning,
+                    tokens_cached=o.tokens_cached,
+                    finish_reason=o.finish_reason,
+                    elapsed_time=o.elapsed,
+                    cost_input=ci,
+                    cost_output=co,
+                    cost_total=ct,
+                    error=o.error,
+                    max_tokens=max_tokens,
+                    reasoning_effort=entry.access.reasoning_effort or "",
+                    generated_at=datetime.now().isoformat(timespec="seconds"),
+                    answered_by=o.answered_by,
+                    agent=cfg.get("name", ""),
+                    agent_turns=o.turns,
+                    agent_tool_calls=o.tool_calls,
+                    stopped_by=o.stopped_by,
+                    invalid=o.invalid,
+                )
+                if o.invalid:
+                    self._progress(
+                        f"  ✗ {task.id}×{key} ход {i}: сбой стенда — {o.error}", style="yellow"
+                    )
+                elif answered_mismatch(entry.api_id, o.answered_by):
+                    self._progress(
+                        f"  ⚠ {task.id}×{key}: заказана {entry.api_id}, ответила {o.answered_by}",
+                        style="yellow",
+                    )
+                if run.success and o.answer:
+                    run.response_hash = compute_hash(o.answer)
+                    hashes.append(run.response_hash)
+                tr.tool_journal.extend(o.journal)
+                tr.context_tool_calls += o.tool_calls
+                tr.runs.append(run)
+        finally:
+            if provider is not None:
+                info = getattr(provider, "server_info", None) or {}
+                tr.navigator = (
+                    f"{nav['name']}@{info.get('version', '?')}" if nav["kind"] != "spec" else "spec"
+                )
+                tr.navigator_failures = getattr(provider, "failures", 0)
+                close = getattr(provider, "close", None)
+                if close:
+                    close()
+
+        tr.context_loaded = tr.context_tool_calls > 0
+        if hashes:
+            stats = compare_hashes(hashes)
+            tr.determinism = DeterminismResult(
+                unique_responses=stats["unique_count"],
+                hashes=hashes,
+                **{
+                    k: stats[k]
+                    for k in ("total_runs", "match_rate", "most_common_hash", "most_common_count")
+                },
+            )
+        tr.calculate_aggregates()
+        return tr
+
     # ── вспомогательное ────────────────────────────────────────────────────────
     def _cost(self, model_id: str, tokens_in: int, tokens_out: int) -> tuple[float, float, float]:
         if not self.pricing.known(model_id):
@@ -467,10 +638,19 @@ class GenerationRunner:
         out: dict[str, str] = {}
         for key in keys:
             m = (
-                manifest.model_copy(update={"model": key})
+                manifest.model_copy(
+                    update={
+                        "model": key,
+                        # агент по умолчанию тоже слой: в отпечаток — тот, что реально загружен
+                        "agent": self.agent_cfg["name"] if self.agent_cfg else manifest.agent,
+                    }
+                )
                 if manifest is not None
                 else subj.Manifest(
-                    model=key, navigator=self.navigator["name"], edition=edition_name
+                    model=key,
+                    navigator=self.navigator["name"],
+                    edition=edition_name,
+                    agent=self.agent_cfg["name"] if self.agent_cfg else None,
                 )
             )
             ident = subj.subject_identity(m, self.models[key], self.params, nav_ident, self.prompts)

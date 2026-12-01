@@ -29,7 +29,10 @@ def test_endpoint_from_env_and_own_key():
     assert a.api_key == "k-gw"
 
 
-def test_missing_env_endpoint_is_a_config_error_not_a_silent_default():
+def test_missing_env_endpoint_is_a_config_error_not_a_silent_default(monkeypatch):
+    # адрес ищется и в os.environ: на машине с .env его туда подгружает CLI (load_runtime_env)
+    # в соседнем тесте — без этой строки тест падал только там, где .env заведён
+    monkeypatch.delenv("LITELLM_BASE_URL", raising=False)
     with pytest.raises(AdapterConfigError, match="LITELLM_BASE_URL"):
         build_adapter("openai_compat", endpoint="env:LITELLM_BASE_URL", env={})
 
