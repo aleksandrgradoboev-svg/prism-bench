@@ -13,6 +13,15 @@
 
 name: prism
 
+# Сеть — стандартная `nat` Docker на Windows, а не своя `prism_default`. Своя сеть = новый виртуальный
+# адаптер хоста со случайным именем; сетевые экраны (у нас Dr.Web) правила к нему не применяют, и
+# контейнер молча не достаёт до шлюза (ConnectTimeout при живом DNS, 01.12.2026). Правило для `nat`
+# настраивается один раз.
+networks:
+  default:
+    name: nat
+    external: true
+
 services:
   harness:
     build:
