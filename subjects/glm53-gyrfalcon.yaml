@@ -1,0 +1,8 @@
+# Испытуемый «glm53-gyrfalcon»: модель glm53_litellm, навигатор метаданных gyrfalcon.
+# Запуск: prism generate --category B --subject subjects/glm53-gyrfalcon.yaml
+model: glm53_litellm
+navigator: gyrfalcon
+edition: core
+agent: null    # этап 6
+skills: null   # этап 7
+rules: null

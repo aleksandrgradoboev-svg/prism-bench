@@ -28,6 +28,9 @@ class RunResult(BaseModel):
     reasoning: str = ""  # текст рассуждений, если провайдер его отдаёт
     finish_reason: str = ""  # length → ответ обрезан потолком max_tokens, а не завершён
     system_fingerprint: str = ""
+    # НАШЕ (этап 5): какая модель ответила на деле — по ответу канала (поле model). Шлюз может
+    # подменить модель молча; заявленное — в отпечатке испытуемого, наблюдаемое — здесь.
+    answered_by: str = ""
     cost_reported: float | None = (
         None  # стоимость по данным канала; валюта канальная, в баллы не идёт
     )
@@ -80,6 +83,7 @@ class TaskResult(BaseModel):
     # MCP; у вендорского спека — «spec»), сколько вызовов инструментов было и сколько из них
     # упало на транспорте (сбой стенда, а не ответ навигатора — такую запись не судить как обычную).
     navigator: str = ""
+    subject_fingerprint: str = ""  # НАШЕ (этап 5): отпечаток испытуемого этой пары
     context_tool_calls: int = 0
     navigator_failures: int = 0
     # НАШЕ поле (категория T, harness/truth): журнал вызовов инструментов [имя, аргументы] —
@@ -114,6 +118,10 @@ class ExperimentResult(BaseModel):
     total_tokens: int = 0
     total_cost: float = 0.0
     total_time: float = 0.0
+    # НАШЕ (этап 5): испытуемые эксперимента — {ключ модели: {manifest, fingerprint, identity}} —
+    # и стенд (коммит харнесса), который в отпечаток испытуемого сознательно не входит.
+    subjects: dict = Field(default_factory=dict)
+    stand: dict = Field(default_factory=dict)
 
     def calculate_totals(self) -> None:
         self.total_tokens = sum(t.total_tokens for t in self.task_results)

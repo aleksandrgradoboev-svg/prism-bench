@@ -134,6 +134,31 @@ def cmd_generate(args: argparse.Namespace) -> int:
 
     from harness.generate.run import GenerationRunner
 
+    manifest = None
+    if args.subject:  # НАША правка (этап 5): испытуемый из манифеста subjects/<имя>.yaml
+        from harness.subject import load_manifest
+
+        manifest = load_manifest(args.subject)
+        clash = [
+            flag
+            for flag, given, want in (
+                ("--models", args.models, [manifest.model]),
+                ("--navigator", args.navigator, manifest.navigator),
+                ("--edition", args.edition if args.edition != "core" else None, manifest.edition),
+            )
+            if given and given != want
+        ]
+        if clash:
+            raise SystemExit(
+                f"--subject {args.subject}: слои задаёт манифест, флаги {', '.join(clash)} "
+                f"с ним расходятся — уберите их"
+            )
+        args.models, args.navigator, args.edition = (
+            [manifest.model],
+            manifest.navigator,
+            manifest.edition,
+        )
+
     runner = GenerationRunner(
         concurrency=args.concurrency,
         max_cost=args.max_cost,
@@ -167,7 +192,13 @@ def cmd_generate(args: argparse.Namespace) -> int:
         task_ids=args.tasks,
         edition_name=args.edition,
         resume=args.resume,
+        manifest=manifest,
     )
+    for key, s in exp.subjects.items():  # НАШЕ (этап 5)
+        console.print(
+            f"  [dim]испытуемый[/dim] {s['manifest'] or key} [dim]· отпечаток[/dim] {s['fingerprint']}",
+            highlight=False,
+        )
     console.print(
         f"\n  [green]→ results/{exp.experiment_name}.json[/green]  "
         f"[dim]({exp.tasks_count} задач × {len(exp.models_used)} моделей · "
@@ -717,6 +748,13 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=3,
         help="повторов при транзиентном сбое сети (по умолчанию 3)",
+    )
+    ge.add_argument(  # НАША правка (этап 5)
+        "--subject",
+        default=None,
+        metavar="ФАЙЛ",
+        help="манифест испытуемого (subjects/<имя>.yaml): модель, навигатор, издание и прочие слои; "
+        "отпечаток испытуемого пишется в результат",
     )
     ge.add_argument(  # НАША правка (этап 3)
         "--navigator",
