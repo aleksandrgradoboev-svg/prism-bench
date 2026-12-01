@@ -59,5 +59,14 @@ def make_provider(nav: dict, task_id: str, spec: dict):
     )
 
 
+def make_tools_provider(nav: dict, extra: list[dict], task_id: str, spec: dict):
+    """НАШЕ (этап 6б): навигатор + дополнительные MCP-сервисы испытуемого одним провайдером."""
+    if not extra:
+        return make_provider(nav, task_id, spec)
+    from .composite import CompositeProvider
+
+    return CompositeProvider([make_provider(n, task_id, spec) for n in [nav, *extra]])
+
+
 def describe(path: Path = NAV_DIR) -> list[str]:
     return sorted(p.stem for p in path.glob("*.yaml"))

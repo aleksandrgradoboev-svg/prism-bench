@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import sys
@@ -146,6 +147,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
                 ("--navigator", args.navigator, manifest.navigator),
                 ("--edition", args.edition if args.edition != "core" else None, manifest.edition),
                 ("--agent", args.agent, manifest.agent),
+                ("--tools", args.tools, manifest.tools),
             )
             if given and given != want
         ]
@@ -154,11 +156,12 @@ def cmd_generate(args: argparse.Namespace) -> int:
                 f"--subject {args.subject}: слои задаёт манифест, флаги {', '.join(clash)} "
                 f"с ним расходятся — уберите их"
             )
-        args.models, args.navigator, args.edition, args.agent = (
+        args.models, args.navigator, args.edition, args.agent, args.tools = (
             [manifest.model],
             manifest.navigator,
             manifest.edition,
             manifest.agent,
+            manifest.tools,
         )
 
     runner = GenerationRunner(
@@ -168,6 +171,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
         verbose=True,
         navigator=args.navigator,  # НАША правка (этап 3)
         agent=args.agent,  # НАША правка (этап 6): только с изданием mode: agent
+        tools=args.tools,  # НАША правка (этап 6б): доп. MCP-сервисы агента
     )
 
     if args.dry_run:  # предполётная оценка стоимости, без сети
@@ -233,12 +237,31 @@ def cmd_rebuild(args: argparse.Namespace) -> int:
     return 0
 
 
+def _edition_of(path, given: str | None) -> str:
+    """НАШЕ (этап 6б): издание оценки — явное --edition, иначе из испытуемых эксперимента, иначе core.
+
+    Раньше умолчание флага писало edition=core в оценку эксперимента издания agent: баллы те же
+    (оси одни), но провенанс врал, какое издание мерили.
+    """
+    if given:
+        return given
+    try:
+        exp = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return "core"
+    names = {
+        ((s.get("identity") or {}).get("edition") or {}).get("name")
+        for s in (exp.get("subjects") or {}).values()
+    } - {None}
+    return names.pop() if len(names) == 1 else "core"
+
+
 def cmd_score(args: argparse.Namespace) -> int:
     _apply_runtime_flags(args)
     if args.experiment:  # явный набор генераций — считаем именно его
         orchestrate.score_report(
             args.experiment,
-            args.edition,
+            _edition_of(args.experiment, args.edition),
             args.out,
             full=args.full,
             model_keys=args.models,
@@ -254,7 +277,12 @@ def cmd_score(args: argparse.Namespace) -> int:
         if i:
             console.print()
         orchestrate.score_report(
-            path, args.edition, None, full=args.full, model_keys=args.models, task_ids=args.task
+            path,
+            _edition_of(path, args.edition),
+            None,
+            full=args.full,
+            model_keys=args.models,
+            task_ids=args.task,
         )
     return 0
 
@@ -355,6 +383,22 @@ def cmd_nav_src(args: argparse.Namespace) -> int:
 
     names = build_sources(only=set(args.task) if args.task else None)
     console.print(f"  → work/nav/src: выгрузок {len(names)} (задачи B и T, минус и плюс отдельно)")
+    return 0
+
+
+def cmd_run_code_serve(args: argparse.Namespace) -> int:
+    """НАША команда (этап 6б): MCP-сервер run_code — сервис `run-code` в compose."""
+    from harness.runcode.server import serve
+
+    serve(args.bind, args.port)
+    return 0
+
+
+def cmd_run_code_gate(args: argparse.Namespace) -> int:
+    """НАША команда (этап 6б): шлюз nat → internal к сервису run-code (сервис run-code-gate)."""
+    from harness.runcode.relay import serve
+
+    serve(args.to, args.bind, args.port)
     return 0
 
 
@@ -727,6 +771,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="агент из agents/ (НАШЕ, этап 6; только с --edition agent, по умолчанию builtin)",
     )
+    ge.add_argument(
+        "--tools",
+        nargs="*",
+        default=None,
+        help="доп. MCP-сервисы агента из navigators/ (НАШЕ, этап 6б), напр. run-code",
+    )
     ge.add_argument("--models", nargs="*", default=None, help="ключи моделей (по умолчанию все)")
     ge.add_argument(
         "--tasks", nargs="*", default=None, help="id задач (по умолчанию все категории)"
@@ -829,7 +879,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="путь к experiment_*.json (по умолчанию свежайший каждой категории — A и B)",
     )
-    sc.add_argument("--edition", default="core", help="издание из editions/ (по умолчанию core)")
+    sc.add_argument(
+        "--edition",
+        default=None,
+        help="издание из editions/ (по умолчанию — издание испытуемых эксперимента, иначе core)",
+    )
     sc.add_argument(
         "--models",
         nargs="*",
@@ -915,6 +969,23 @@ def build_parser() -> argparse.ArgumentParser:
     np_.add_argument("--navigator", default="gyrfalcon", help="имя из navigators/")
     np_.add_argument("--task", nargs="*", default=None, metavar="ID", help="только эти задачи")
     np_.set_defaults(func=cmd_nav_parity)
+
+    rc = sub.add_parser(
+        "run-code-serve",
+        help="MCP-сервер run_code: функция кандидата на пустой базе задачи (сервис run-code)",
+    )
+    rc.add_argument("--bind", default="0.0.0.0")  # noqa: S104 — сервис живёт в internal-сети compose
+    rc.add_argument("--port", type=int, default=8790)
+    rc.set_defaults(func=cmd_run_code_serve)
+
+    rg = sub.add_parser(
+        "run-code-gate",
+        help="шлюз к run-code: пересылка POST /mcp из сети nat в internal-сеть (сервис run-code-gate)",
+    )
+    rg.add_argument("--to", default="http://172.30.90.10:8790/mcp")
+    rg.add_argument("--bind", default="0.0.0.0")  # noqa: S104
+    rg.add_argument("--port", type=int, default=8791)
+    rg.set_defaults(func=cmd_run_code_gate)
 
     ar = sub.add_parser(
         "artifacts",

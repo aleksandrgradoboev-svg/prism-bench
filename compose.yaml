@@ -21,6 +21,17 @@ networks:
   default:
     name: nat
     external: true
+  # НАШЕ (этап 6б): сеть исполнителя run_code — internal, без выхода наружу (ни интернет, ни LAN за
+  # VPN — проба 01.12.2026). В ней только run-code и шлюз run-code-gate. Харнесс сюда НЕ включён: в двух
+  # сетях у контейнера два маршрута по умолчанию с равной метрикой, и часть запросов к шлюзу моделей
+  # уходила в тупик (gw_priority Windows игнорирует). DNS в internal-сети нет — адреса заданы явно.
+  runcode:
+    driver: nat
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.90.0/24
+          gateway: 172.30.90.1
 
 services:
   harness:
@@ -102,6 +113,33 @@ services:
         source: ./work/nav
         target: C:\nav
         read_only: true
+
+  # RUN_CODE (этап 6б): исполнение функции кандидата на пустой базе задачи — MCP-инструмент агента,
+  # подключается манифестом (tools: [run-code]). Код кандидата исполняется ЗДЕСЬ, поэтому: только
+  # internal-сеть (наружу не выйти), ни .env, ни ключа, ни томов — каждая база одноразовая внутри
+  # контейнера; плюс предфильтр оценки по модулю и аргументам.
+  #   docker compose up -d run-code run-code-gate      # харнесс ходит в http://run-code-gate:8791/mcp
+  run-code:
+    image: prism-harness-onec:dev
+    isolation: ${PRISM_ISOLATION:-hyperv}
+    command: ["run-code-serve", "--port", "8790"]
+    environment:
+      PRISM_ONEC_RUNNER: local
+    networks:
+      runcode:
+        ipv4_address: 172.30.90.10
+
+  # Шлюз к run-code (harness/runcode/relay.py): единственный в двух сетях; секретов нет, пересылает
+  # только POST /mcp на run-code — открытым прокси не служит.
+  run-code-gate:
+    image: prism-harness:dev
+    isolation: ${PRISM_ISOLATION:-hyperv}
+    hostname: run-code-gate
+    command: ["run-code-gate", "--to", "http://172.30.90.10:8790/mcp", "--port", "8791"]
+    networks:
+      default: {}
+      runcode:
+        ipv4_address: 172.30.90.11
 
   navigator-index:
     image: prism-navigator-gyrfalcon:0.1.27

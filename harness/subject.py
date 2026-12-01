@@ -41,6 +41,7 @@ class Manifest(BaseModel):
     navigator: str = "spec"  # navigators/<имя>.yaml
     edition: str = "core"  # editions/<имя>.yaml
     agent: str | None = None  # этап 6
+    tools: list[str] | None = None  # этап 6б: доп. MCP-сервисы агента (navigators/<имя>.yaml)
     skills: dict | None = None  # этап 7: {repo, commit, include}
     rules: str | None = None  # путь к файлу правил относительно корня репозитория
 
@@ -117,7 +118,12 @@ def navigator_identity(nav: dict) -> dict:
 
 
 def subject_identity(
-    manifest: Manifest, entry, params: dict, nav_ident: dict, prompts: dict
+    manifest: Manifest,
+    entry,
+    params: dict,
+    nav_ident: dict,
+    prompts: dict,
+    tools_ident: list[dict] | None = None,
 ) -> dict:
     """Каноническое описание испытуемого — то, что хэшируется в отпечаток.
 
@@ -126,7 +132,7 @@ def subject_identity(
     rules = None
     if manifest.rules:
         rules = {"path": manifest.rules, "sha": _file_sha(PRISM / manifest.rules)}
-    return {
+    ident = {
         "model": model_identity(manifest.model, entry, params),
         "navigator": nav_ident,
         "edition": {
@@ -146,6 +152,10 @@ def subject_identity(
         "skills": manifest.skills,
         "rules": rules,
     }
+    # этап 6б: ключ появляется только при наличии сервисов — у прежних испытуемых отпечаток прежний
+    if manifest.tools:
+        ident["tools"] = tools_ident or [{"name": n} for n in manifest.tools]
+    return ident
 
 
 def fingerprint(identity: dict) -> str:
