@@ -119,6 +119,7 @@ class GenerationRunner:
         edition_name: str = "core",
         write: bool = True,
         resume: str | None = None,
+        manifest=None,  # НАШЕ (этап 5): subject.Manifest из --subject; без него — неявный
     ) -> ExperimentResult:
         edition = load_edition(edition_name)
         if edition.mode != "single-shot":  # издание.mode — одна кодогенерация на прогон
@@ -139,6 +140,7 @@ class GenerationRunner:
             tasks_count=len(tasks),
             runs_per_task=runs_per,
         )
+        self._fingerprints = self._identify_subjects(exp, keys, edition_name, manifest)
 
         parts_dir = self.results_dir / f"{exp_name}.parts"
         pairs = [(task, key) for task in tasks for key in keys]  # детерминированный порядок
@@ -149,7 +151,10 @@ class GenerationRunner:
         if resume:
             for task, key in pairs:
                 tr = self._load_part(parts_dir, task.id, key)
-                if tr is not None and tr.runs and all(r.success for r in tr.runs):
+                # НАШЕ (этап 5): пара другого испытуемого (слой сменили между запусками) не
+                # засчитывается — иначе в одном эксперименте смешались бы два испытуемых
+                same = tr is not None and tr.subject_fingerprint in ("", self._fingerprints[key])
+                if same and tr.runs and all(r.success for r in tr.runs):
                     done[(task.id, key)] = tr
                     meter.add(tr.total_cost)
             if done:
@@ -324,7 +329,11 @@ class GenerationRunner:
     ) -> TaskResult:
         adapter = self.adapter_factory(key, entry)
         tr = TaskResult(
-            task_id=task.id, task_name=task.name, model_id=entry.id, model_name=entry.name
+            task_id=task.id,
+            task_name=task.name,
+            model_id=entry.id,
+            model_name=entry.name,
+            subject_fingerprint=getattr(self, "_fingerprints", {}).get(key, ""),
         )
 
         # доставка метаданных для B задаётся изданием (edition.context)
@@ -398,6 +407,15 @@ class GenerationRunner:
                 reasoning_effort=entry.access.reasoning_effort or "",
                 generated_at=datetime.now().isoformat(timespec="seconds"),
             )
+            # НАШЕ (этап 5): кто ответил на деле; подмену модели шлюзом показываем сразу
+            run.answered_by = out.model_used or ""
+            from harness.subject import answered_mismatch
+
+            if out.success and answered_mismatch(entry.api_id, run.answered_by):
+                self._progress(
+                    f"  ⚠ {task.id}×{key}: заказана {entry.api_id}, ответила {run.answered_by}",
+                    style="yellow",
+                )
             if out.success and out.content:
                 run.response_hash = compute_hash(out.content)
                 hashes.append(run.response_hash)
@@ -435,6 +453,32 @@ class GenerationRunner:
                         style="yellow",
                     )
         return self.pricing.cost(model_id, tokens_in, tokens_out)
+
+    def _identify_subjects(self, exp, keys: list[str], edition_name: str, manifest) -> dict:
+        """НАШЕ (этап 5): отпечаток испытуемого на каждую модель эксперимента + блок стенда.
+
+        Флаги строят неявный манифест — отпечаток есть у любого прогона. Навигатор MCP при этом
+        опрашивается (initialize + tools/list): неподнятый навигатор роняет прогон здесь, до первой
+        задачи, а не тихо на каждой.
+        """
+        from harness import subject as subj
+
+        nav_ident = subj.navigator_identity(self.navigator) if keys else {}
+        out: dict[str, str] = {}
+        for key in keys:
+            m = (
+                manifest.model_copy(update={"model": key})
+                if manifest is not None
+                else subj.Manifest(
+                    model=key, navigator=self.navigator["name"], edition=edition_name
+                )
+            )
+            ident = subj.subject_identity(m, self.models[key], self.params, nav_ident, self.prompts)
+            fp = subj.fingerprint(ident)
+            exp.subjects[key] = {"manifest": m.name, "fingerprint": fp, "identity": ident}
+            out[key] = fp
+        exp.stand = subj.stand_info()
+        return out
 
     def _gather_context(
         self, task: Task, entry: ModelEntry, adapter: Adapter, context_mode: str, journal=None

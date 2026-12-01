@@ -27,6 +27,9 @@ services:
     build:
       context: .
       dockerfile: docker/harness.windows.Dockerfile
+      args:
+        # коммит харнесса в блок «стенд» результата: $env:PRISM_HARNESS_COMMIT = git rev-parse HEAD
+        HARNESS_COMMIT: ${PRISM_HARNESS_COMMIT:-}
     image: prism-harness:dev
     # hyperv — изоляция по умолчанию на клиентской Windows (process там не поддерживается).
     isolation: ${PRISM_ISOLATION:-hyperv}
@@ -62,6 +65,7 @@ services:
       dockerfile: docker/harness.windows.Dockerfile
       args:
         BASE_IMAGE: ${PRISM_ONEC_IMAGE:-prism-onec-training:8.5.4.2072}
+        HARNESS_COMMIT: ${PRISM_HARNESS_COMMIT:-}
     image: prism-harness-onec:dev
     isolation: ${PRISM_ISOLATION:-hyperv}
     network_mode: none

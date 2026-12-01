@@ -58,6 +58,11 @@ ARG JRE_SHA256=e15ee1e54a5a3b38027a09cedfa87bc3348d7dd3ce50866dd3d9671d7fffc6c1
 
 ENV PRISM_JAVA=C:\jre\bin\java.exe
 
+# Коммит харнесса для блока «стенд» результата (harness/subject.py): .git в контекст сборки не идёт,
+# поэтому коммит приходит аргументом — compose берёт его из PRISM_HARNESS_COMMIT (см. compose.yaml).
+ARG HARNESS_COMMIT=""
+ENV PRISM_HARNESS_COMMIT=${HARNESS_COMMIT}
+
 RUN function Get-Pinned($url, $sha, $out) { `
         Invoke-WebRequest $url -OutFile $out -UseBasicParsing; `
         $got = (Get-FileHash $out -Algorithm SHA256).Hash.ToLower(); `

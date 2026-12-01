@@ -473,6 +473,8 @@ def run(
                 "task_id": tr["task_id"],
                 "model_id": tr["model_id"],
                 "model_name": tr["model_name"],
+                # НАШЕ (этап 5): чей это балл — отпечаток испытуемого из генерации
+                "subject_fingerprint": tr.get("subject_fingerprint", ""),
                 "runs": [],
             },
         )
@@ -496,9 +498,28 @@ def run(
         "syntax_analyzer": f"bsl-ls {bsl_ls.VERSION}" if diags_by_file is not None else None,
         "protocol_version": protocol.version,
         "constitution_version": constitution.version,
+        # НАШЕ (этап 5): испытуемые — как их описала генерация; стенд генерации и стенд оценки
+        # раздельно (их коммиты вправе различаться — это не смена испытуемого)
+        "subjects": experiment.get("subjects", {}),
+        "stand": {"generation": experiment.get("stand", {}), "scoring": _stand_now()},
         "tasks": result_tasks,
         **({"truth": truth} if truth else {}),
     }
+
+
+def _stand_now() -> dict:
+    """Стенд оценки: коммит харнесса и платформа 1С, на которой исполнялась категория B (НАШЕ)."""
+    from harness.subject import stand_info
+
+    info = stand_info()
+    try:
+        from harness.execute.onec import local_runner
+
+        exe = local_runner.find_platform() if local_runner.enabled() else None
+        info["onec_platform"] = exe.parent.parent.name if exe else None
+    except Exception:  # noqa: BLE001 — сведения о стенде не роняют оценку
+        info["onec_platform"] = None
+    return info
 
 
 def _batch_diagnostics(
