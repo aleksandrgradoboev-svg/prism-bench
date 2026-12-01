@@ -44,6 +44,8 @@ import subprocess
 import threading
 from pathlib import Path
 
+from harness.execute.sandbox import candidate_env
+
 from .runner import (
     STEP_TIMEOUT_S,
     OneCRunResult,
@@ -203,7 +205,12 @@ def _run(cmd: list[str], timeout: int) -> tuple[int | None, str]:
     При таймауте ДО убийства процесса снимаем тексты его окон: модальная ошибка
     платформы в неинтерактивной сессии — единственное место, где написана причина.
     """
-    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # noqa: S603
+    proc = subprocess.Popen(  # noqa: S603
+        cmd,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        env=candidate_env(),  # ENTERPRISE исполняет код кандидата — секреты харнесса ему не видны
+    )
     try:
         return proc.wait(timeout=timeout), ""
     except subprocess.TimeoutExpired:

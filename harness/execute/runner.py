@@ -23,6 +23,7 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from harness.execute import measure_cache
+from harness.execute.sandbox import candidate_env, refuse_onescript
 from harness.loaders import PRISM
 
 # НАША ПРАВКА (13.08.2026): на Windows исполняемый файл называется oscript.exe.
@@ -75,6 +76,9 @@ class ExecResult(BaseModel):
     rc: int | None = None  # None = таймаут
     timed_out: bool = False  # сторож по НАСТЕННЫМ часам: сбой окружения, «не измерено»
     cpu_exhausted: bool = False  # исчерпан бюджет ПРОЦЕССОРНОГО времени: свойство кода, не машины
+    # НАША правка: предфильтр безопасности локального раннера отказался исполнять (harness/execute/
+    # sandbox.py). Идёт вместе с timed_out=True — для осей это «не измерено», не ноль.
+    refused: str = ""
 
 
 def _cpu_limiter(cpu_seconds: int):
@@ -106,6 +110,7 @@ def _spawn(cmd: list[str], timeout: int):
             capture_output=True,
             timeout=timeout * WALL_FACTOR,
             preexec_fn=_cpu_limiter(timeout),
+            env=candidate_env(),  # НАША правка: секреты харнесса кандидату не наследуются
         )
     return _spawn_windows(cmd, timeout)
 
@@ -198,7 +203,9 @@ def _spawn_windows(cmd: list[str], cpu_seconds: int):  # pragma: no cover — т
                 k32.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info))
             )
             why = "SetInformationJobObject"
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        proc = subprocess.Popen(
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=candidate_env()
+        )
         if enforced:
             # дескриптор по pid, а не приватный Popen._handle: SET_QUOTA | TERMINATE | QUERY_LIMITED
             handle = k32.OpenProcess(0x0100 | 0x0001 | 0x1000, False, proc.pid)
@@ -302,6 +309,18 @@ def _cache_key(kind: str, script: Path, tag: str, limit: int) -> str | None:
     return measure_cache.key(kind, text, tag, str(limit))
 
 
+def _refused(script: Path) -> str:
+    """Предфильтр локального исполнения (sandbox.refuse_onescript) по тексту сценария.
+
+    `-check` (ось S) им не закрыт: разбор и компиляция код не исполняют. Нечитаемый сценарий —
+    не отказ: oscript его тоже не исполнит, а вердикт об этом даст сам прогон.
+    """
+    try:
+        return refuse_onescript(script.read_text(encoding="utf-8", errors="replace"))
+    except OSError:
+        return ""
+
+
 class LocalRunner(BaseModel):
     """oscript на хосте (tools/get-onescript.sh)."""
 
@@ -326,6 +345,8 @@ class LocalRunner(BaseModel):
         return "oscript не установлен — ./tools/get-onescript.sh"
 
     def run_os(self, script: Path, timeout: int = TIMEOUT_S) -> ExecResult:
+        if why := _refused(script):
+            return ExecResult(timed_out=True, refused=why)
         k = _cache_key("run_os", script, self.tag, timeout)
         hit = measure_cache.get(k) if k else None
         if hit is not None:
@@ -358,6 +379,8 @@ class LocalRunner(BaseModel):
         self, script: Path, stat_path: Path, timeout: int = TIMEOUT_S
     ) -> ExecResult:
         """Как run_os, но с -codestat: oscript пишет в stat_path счётчик строк (ось O-исп.)."""
+        if why := _refused(script):
+            return ExecResult(timed_out=True, refused=why)
         k = _cache_key("codestat", script, self.tag, timeout)
         hit = measure_cache.get(k) if k else None
         if hit is not None:  # вместе с выводом восстанавливаем и файл счётчиков

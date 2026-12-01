@@ -42,3 +42,12 @@ FROM mcr.microsoft.com/windows/servercore:ltsc2025
 
 COPY --from=install ["C:/Program Files (x86)/1cv8t", "C:/Program Files (x86)/1cv8t"]
 COPY --from=oledlg ["C:/Windows/SysWOW64/oledlg.dll", "C:/Windows/SysWOW64/oledlg.dll"]
+
+# Ось O категории B меряется техжурналом: харнесс кладёт logcfg.xml в <версия>\bin\conf на сеанс замера
+# (harness/execute/onec/local_perf.py). Харнесс работает под ContainerUser — ему нужна запись туда.
+# Только этот каталог, не весь Program Files (S-1-5-32-545 = BUILTIN\Users).
+SHELL ["powershell", "-NoLogo", "-NoProfile", "-Command", "$ErrorActionPreference = 'Stop';"]
+RUN $conf = Join-Path (Get-ChildItem 'C:\Program Files (x86)\1cv8t' -Recurse -Filter 1cv8t.exe | Select-Object -First 1).DirectoryName 'conf'; `
+    New-Item -ItemType Directory -Force $conf | Out-Null; `
+    icacls $conf /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null; `
+    if ($LASTEXITCODE -ne 0) { throw \"icacls: код $LASTEXITCODE\" }

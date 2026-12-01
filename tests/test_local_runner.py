@@ -111,3 +111,46 @@ def test_run_timeout_kills_process():
 
     code, _ = lr._run([sys.executable, "-c", "import time; time.sleep(30)"], timeout=1)
     assert code is None
+
+
+# ── ось O техжурналом (local_perf) — только в контейнере ─────────────────────
+
+from harness.execute.onec import local_perf as lp  # noqa: E402
+
+
+def test_techlog_only_with_explicit_flag(monkeypatch):
+    monkeypatch.delenv("PRISM_ONEC_TECHLOG", raising=False)
+    assert not lp.techlog_allowed()
+    monkeypatch.setenv("PRISM_ONEC_TECHLOG", "1")
+    assert lp.techlog_allowed()
+
+
+def test_host_measure_refuses_without_flag(tmp_path, monkeypatch):
+    """На хосте logcfg задел бы все процессы 1С машины — замер не начинается вовсе."""
+    monkeypatch.delenv("PRISM_ONEC_TECHLOG", raising=False)
+    r = lp.measure_db_ops_local("Функция Ф() КонецФункции", tmp_path, {}, 10, tmp_path, ["Ф"])
+    assert not r.ok and "PRISM_ONEC_TECHLOG" in r.note
+    assert not any(tmp_path.iterdir())  # ничего не собрано и не запущено
+
+
+def test_logcfg_points_to_windows_techlog(tmp_path):
+    cfg = lp._logcfg_for(tmp_path / "techlog")
+    assert f'location="{tmp_path / "techlog"}"' in cfg
+    assert "/work/techlog" not in cfg
+
+
+def test_foreign_process_logs_removed(tmp_path):
+    """Пока logcfg лежит, журналят все процессы контейнера — счёт только у сеанса замера."""
+    for name in ("1cv8t_100", "1cv8t_200", "1cv8t_1000"):
+        (tmp_path / name).mkdir()
+    lp._keep_only_process(tmp_path, 100)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["1cv8t_100"]
+
+
+def test_o_axis_on_host_is_not_measured(monkeypatch):
+    from harness.score.optimization_b_exec import score_o_b_exec
+
+    monkeypatch.setenv("PRISM_ONEC_RUNNER", "local")
+    monkeypatch.delenv("PRISM_ONEC_TECHLOG", raising=False)
+    r = score_o_b_exec("", Path("."), {"sizes": [1, 2]}, None, Path("."), [])
+    assert r.score is None and "PRISM_ONEC_TECHLOG" in r.note
