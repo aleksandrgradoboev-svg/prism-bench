@@ -14,22 +14,13 @@ FROM mcr.microsoft.com/windows/servercore:ltsc2025
 
 SHELL ["powershell", "-NoLogo", "-NoProfile", "-Command", "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue';"]
 
-ARG GYRFALCON_VERSION=0.1.26
+ARG GYRFALCON_VERSION=0.1.27
 # SHA256 ассета gyrfalcon-v<версия>-windows-x64.exe из релиза (поле digest GitHub).
-ARG GYRFALCON_SHA256=8a201acf068111d7579a0a09f3395ac0872ef04d812910e131613b8087f8f63f
+ARG GYRFALCON_SHA256=5fea58c217fc7233d3e8ac05c5d5fb2c78a171506d58752ed647ebafd490ba3c
 
-# Релизный gyrfalcon.exe связан с CRT динамически и требует VCRUNTIME140.dll — её нет в чистой Windows
-# (Server Core тоже), она приходит с Visual C++ Redistributable: без него exe падает 0xC0000135
-# STATUS_DLL_NOT_FOUND (01.12.2026). Ссылка aka.ms всегда ведёт на последнюю версию — хэш не закрепить,
-# поэтому проверяем подпись Authenticode издателя Microsoft (решение владельца 01.12.2026).
-RUN Invoke-WebRequest 'https://aka.ms/vs/17/release/vc_redist.x64.exe' -OutFile C:\vc_redist.x64.exe -UseBasicParsing; `
-    $sig = Get-AuthenticodeSignature C:\vc_redist.x64.exe; `
-    if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') { `
-        throw \"vc_redist: подпись не Microsoft или недействительна: $($sig.Status) $($sig.SignerCertificate.Subject)\" }; `
-    $p = Start-Process C:\vc_redist.x64.exe -ArgumentList '/install','/quiet','/norestart' -Wait -PassThru; `
-    if ($p.ExitCode -notin 0, 3010) { throw \"vc_redist: код $($p.ExitCode)\" }; `
-    Remove-Item C:\vc_redist.x64.exe; `
-    if (-not (Test-Path C:\Windows\System32\vcruntime140.dll)) { throw 'vcruntime140.dll не установлена' }
+# С 0.1.27 CRT вшит статически — VC++ Redistributable не нужен (до 0.1.26 exe падал 0xC0000135 без
+# VCRUNTIME140.dll). Самодостаточность проверяет --version ниже: на чистом Server Core он и есть проба.
+# Индекс схемы 8 (вид регистра накопления): индексы прежних версий пересобрать — navigator-index.
 
 RUN $url = \"https://github.com/aleksandrgradoboev-svg/gyrfalcon/releases/download/v$env:GYRFALCON_VERSION/gyrfalcon-v$env:GYRFALCON_VERSION-windows-x64.exe\"; `
     New-Item -ItemType Directory -Force C:\gyrfalcon | Out-Null; `

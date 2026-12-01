@@ -1,5 +1,5 @@
 # gyrfalcon — MCP-навигатор по 1С (Streamable HTTP), сервис `navigator` в compose.yaml,
-# образ docker/navigator-gyrfalcon.Dockerfile (релиз 0.1.26, хэш сверяется при сборке).
+# образ docker/navigator-gyrfalcon.Dockerfile (релиз 0.1.27, хэш сверяется при сборке).
 # Инструменты — tools/list как есть, профиль analysis (решение 01.12.2026).
 name: gyrfalcon
 kind: mcp
@@ -15,3 +15,8 @@ parity:
   object_tool: object
   object_arg: name
   not_found: '"found":false'
+  # С 0.1.27 карточка регистра накопления несёт раздел register_kind (вид + отсутствующие виртуальные
+  # таблицы); по этим признакам ответа паритет сверяет вид со спеком.
+  register_type:
+    Balance: '"register_type":"Balance"'
+    Turnovers: '"register_type":"Turnovers"'
