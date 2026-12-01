@@ -20,8 +20,19 @@
 
 Поиск платформы — перенос из нашей прежней надстройки tbench (build_local.py,
 проверен живьём 19.08.2026): оба корня Program Files, версия годна только если
-в ней реально лежит bin/1cv8.exe. Версия НЕ зашита: PRISM_ONEC_VERSION либо
-самая свежая из установленных.
+в ней реально лежит исполняемый файл. Версия НЕ зашита: PRISM_ONEC_VERSION либо
+самая свежая из установленных. С 01.12.2026 видит и УЧЕБНУЮ платформу: она ставится
+в 1cv8t\\<версия>\\bin\\1cv8t.exe (32-битная, обычно Program Files (x86)) — на ней
+работает образ docker/onec-training.windows.Dockerfile.
+
+Две ловушки Windows-клиента в пакетном режиме, обе проверены живьём 01.12.2026:
+  * ошибка платформы показывается MODAL-окном; в контейнере (и в службе) оно
+    невидимо, нажать некому — процесс висит до таймаута без строчки в /Out-логе.
+    Поэтому при таймауте снимаем тексты окон процесса в диагностику: там причина.
+  * без русских ресурсов интерфейса (*_ru.res) платформа пишет по-английски, и
+    разбор осей S/P (шаблон «{ОбщийМодуль.КодКандидата.Модуль(…)}», маркеры
+    metrics/error_taxonomy.yaml) молча перестаёт срабатывать. Лог без единой
+    кириллической буквы — инфраструктурная ошибка, а не «ошибок нет».
 """
 
 from __future__ import annotations
@@ -42,8 +53,19 @@ from .runner import (
     parse_result,
 )
 
-PLATFORM_ROOTS = (Path(r"C:\Program Files\1cv8"), Path(r"C:\Program Files (x86)\1cv8"))
+# (корень установки, имя исполняемого файла): обычная платформа и учебная
+PLATFORM_ROOTS = (
+    (Path(r"C:\Program Files\1cv8"), "1cv8.exe"),
+    (Path(r"C:\Program Files (x86)\1cv8"), "1cv8.exe"),
+    (Path(r"C:\Program Files\1cv8t"), "1cv8t.exe"),
+    (Path(r"C:\Program Files (x86)\1cv8t"), "1cv8t.exe"),
+)
 ENTERPRISE_TIMEOUT_S = 90  # как у вендора: чужой дефект не должен висеть
+_CYRILLIC_RE = re.compile(r"[А-Яа-яЁё]")
+NOT_RUSSIAN = (
+    "интерфейс платформы не русский (нет ресурсов *_ru.res) — разбор осей S/P "
+    "по такому логу невозможен; поставь платформу с русским языком интерфейса"
+)
 
 # Предфильтр безопасности: у B-задач предметная область — данные внутри базы;
 # кандидату НЕЗАЧЕМ трогать процессы, COM, сеть и файлы. Нашёл маркер — не
@@ -70,34 +92,42 @@ def enabled() -> bool:
     return os.environ.get("PRISM_ONEC_RUNNER", "").strip().lower() == "local"
 
 
-def list_platforms() -> list[Path]:
-    """Установленные версии — те, где реально есть bin/1cv8.exe.
+def _platform_exes() -> list[Path]:
+    """Исполняемые файлы установленных версий, по возрастанию версии.
 
-    В Program Files\\1cv8 бывают каталоги версий с одним techsys_5.dll внутри —
-    выбор «по самой свежей папке» находит несуществующую платформу (грабля 19.08.2026).
+    Версия годна, только если в её bin реально лежит exe: в Program Files\\1cv8 бывают
+    каталоги версий с одним techsys_5.dll внутри — выбор «по самой свежей папке» находит
+    несуществующую платформу (грабля 19.08.2026). Сортировка устойчивая: при равных
+    номерах версий учебная (её корни в PLATFORM_ROOTS позже) окажется последней.
     """
     found: list[Path] = []
-    for root in PLATFORM_ROOTS:
+    for root, exe_name in PLATFORM_ROOTS:
         if not root.is_dir():
             continue
         for d in root.iterdir():
-            if d.is_dir() and d.name[:1].isdigit() and (d / "bin" / "1cv8.exe").exists():
-                found.append(d)
-    return sorted(found, key=lambda d: [int(x) for x in d.name.split(".") if x.isdigit()])
+            exe = d / "bin" / exe_name
+            if d.is_dir() and d.name[:1].isdigit() and exe.exists():
+                found.append(exe)
+    return sorted(
+        found, key=lambda e: [int(x) for x in e.parent.parent.name.split(".") if x.isdigit()]
+    )
+
+
+def list_platforms() -> list[Path]:
+    """Каталоги установленных версий (…\\<версия>) — для сообщений и выбора по имени."""
+    return [e.parent.parent for e in _platform_exes()]
 
 
 def find_platform() -> Path | None:
-    """Путь к 1cv8.exe: PRISM_ONEC_VERSION либо самая свежая установленная."""
-    versions = list_platforms()
-    if not versions:
+    """Путь к 1cv8.exe / 1cv8t.exe: PRISM_ONEC_VERSION либо самая свежая установленная."""
+    exes = _platform_exes()
+    if not exes:
         return None
     want = os.environ.get("PRISM_ONEC_VERSION", "").strip()
     if want:
-        picked = [d for d in versions if d.name == want]
-        if not picked:
-            return None
-        return picked[0] / "bin" / "1cv8.exe"
-    return versions[-1] / "bin" / "1cv8.exe"
+        picked = [e for e in exes if e.parent.parent.name == want]
+        return picked[0] if picked else None
+    return exes[-1]
 
 
 def available() -> bool:
@@ -109,7 +139,9 @@ def unavailable_reason() -> str:
     if want:
         have = [d.name for d in list_platforms()]
         return f"PRISM_ONEC_VERSION={want} не установлена; есть: {have} — категория B пропущена"
-    return f"платформа 1С не найдена в {[str(r) for r in PLATFORM_ROOTS]} — категория B пропущена"
+    return (
+        f"платформа 1С не найдена в {[str(r) for r, _ in PLATFORM_ROOTS]} — категория B пропущена"
+    )
 
 
 def _decode(raw: bytes) -> str:
@@ -122,28 +154,89 @@ def _decode(raw: bytes) -> str:
     return raw.decode("utf-8", errors="replace")
 
 
+def _window_texts(pid: int) -> list[str]:
+    """Тексты окон процесса (заголовки и надписи диалогов) — причина зависания.
+
+    Только Windows и только диагностика: любой сбой даёт пустой список, прогон
+    от этого не падает. Невидимые окна тоже берём — в контейнере видимых нет.
+    """
+    if os.name != "nt":
+        return []
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        proc_t = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+        texts: list[str] = []
+
+        def text_of(h: int) -> None:
+            buf = ctypes.create_unicode_buffer(1024)
+            if user32.GetWindowTextW(h, buf, 1024) and buf.value.strip():
+                texts.append(buf.value.strip())
+
+        @proc_t
+        def on_child(h, _l):
+            text_of(h)
+            return True
+
+        @proc_t
+        def on_top(h, _l):
+            owner = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(h, ctypes.byref(owner))
+            if owner.value == pid:
+                text_of(h)
+                user32.EnumChildWindows(h, on_child, 0)
+            return True
+
+        user32.EnumWindows(on_top, 0)
+        return texts
+    except Exception:  # noqa: BLE001 — диагностика не роняет прогон
+        return []
+
+
+def _run(cmd: list[str], timeout: int) -> tuple[int | None, str]:
+    """Запуск платформы с потолком времени. (код возврата | None при таймауте, окна).
+
+    При таймауте ДО убийства процесса снимаем тексты его окон: модальная ошибка
+    платформы в неинтерактивной сессии — единственное место, где написана причина.
+    """
+    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # noqa: S603
+    try:
+        return proc.wait(timeout=timeout), ""
+    except subprocess.TimeoutExpired:
+        windows = " | ".join(_window_texts(proc.pid))
+        proc.kill()
+        proc.wait()
+        return None, windows
+
+
 def _step(exe: Path, args: list[str], log: Path, timeout: int = STEP_TIMEOUT_S) -> tuple[bool, str]:
     """Один вызов платформы. Вердикт — по коду возврата И по /Out-логу:
     конфигуратор умеет вернуть 0 и написать ошибку в лог. (ok, текст лога)."""
     log.unlink(missing_ok=True)
-    try:
-        proc = subprocess.run(  # noqa: S603 — исполняем найденный 1cv8.exe, не ввод модели
-            [
-                str(exe),
-                *args,
-                "/Out",
-                str(log),
-                "/DisableStartupDialogs",
-                "/DisableStartupMessages",
-            ],
-            capture_output=True,
-            timeout=timeout,
+    code, windows = _run(
+        [
+            str(exe),  # исполняем найденный 1cv8(t).exe, не ввод модели
+            *args,
+            "/Out",
+            str(log),
+            "/DisableStartupDialogs",
+            "/DisableStartupMessages",
+        ],
+        timeout,
+    )
+    if code is None:
+        return False, f"таймаут {timeout} с" + (
+            f"; окна процесса: {windows[:400]}" if windows else ""
         )
-    except subprocess.TimeoutExpired:
-        return False, f"таймаут {timeout} с"
     text = _decode(log.read_bytes()) if log.exists() else ""
-    ok = proc.returncode == 0 and "шибка" not in text  # Ошибка/ошибка одним поиском
-    return ok, text.strip()[:600] or f"код возврата {proc.returncode}"
+    if text.strip() and not _CYRILLIC_RE.search(text):
+        return False, f"{NOT_RUSSIAN}; лог: {text.strip()[:200]}"
+    ok = code == 0 and "шибка" not in text  # Ошибка/ошибка одним поиском
+    return ok, text.strip()[:600] or f"код возврата {code}"
 
 
 _empty_cfg_lock = threading.Lock()
@@ -263,6 +356,7 @@ def run_candidate(
         work_dir / "load.log",
     )
     timed_out = False
+    windows = ""
     if load_ok:
         _step(exe, ["DESIGNER", "/IBConnectionString", conn, "/UpdateDBCfg"], work_dir / "upd.log")
         _step(
@@ -281,30 +375,29 @@ def run_candidate(
                 log="; ".join(errors[:3])[:500],
                 infra_detail="модуль кандидата не компилируется",
             )
-        try:
-            subprocess.run(  # noqa: S603
-                [
-                    str(exe),
-                    "ENTERPRISE",
-                    "/IBConnectionString",
-                    conn,
-                    "/C",
-                    "ПрогонТеста",
-                    "/DisableStartupDialogs",
-                    "/DisableStartupMessages",
-                ],
-                capture_output=True,
-                timeout=ENTERPRISE_TIMEOUT_S,
-            )
-        except subprocess.TimeoutExpired:
-            timed_out = True
+        code, windows = _run(
+            [
+                str(exe),
+                "ENTERPRISE",
+                "/IBConnectionString",
+                conn,
+                "/C",
+                "ПрогонТеста",
+                "/DisableStartupDialogs",
+                "/DisableStartupMessages",
+            ],
+            ENTERPRISE_TIMEOUT_S,
+        )
+        timed_out = code is None
 
     # компилируется → M/P из result.txt (формат и разбор — вендорские)
     if result_file.exists():
         return parse_result(result_file.read_text(encoding="utf-8-sig", errors="replace"), entry)
 
     if timed_out:
-        detail = "таймаут прогона ENTERPRISE"
+        detail = "таймаут прогона ENTERPRISE" + (
+            f"; окна процесса: {windows[:300]}" if windows else ""
+        )
     elif not load_ok:
         detail = f"LoadConfigFromFiles: {load_detail[:200]}"
     else:

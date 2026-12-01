@@ -1,0 +1,9 @@
+# Внутренние DNS площадки для контейнеров (сеть за VPN). Подключается только когда нужен:
+#   COMPOSE_FILE=compose.yaml;compose.dns.yaml      (в .env; разделитель путей на Windows — «;»)
+# Адреса — те, что Windows отдаёт внутренней зоне по NRPT: Get-DnsClientNrptPolicy.
+
+services:
+  harness:
+    dns:
+      - ${PRISM_DNS_1:?PRISM_DNS_1 — внутренний DNS площадки (см. .env.example)}
+      - ${PRISM_DNS_2:-${PRISM_DNS_1}}
