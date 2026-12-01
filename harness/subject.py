@@ -134,7 +134,15 @@ def subject_identity(
             "sha": _file_sha(PRISM / "editions" / f"{manifest.edition}.yaml"),
         },
         "prompts": _sha(_canon(prompts))[:16],
-        "agent": manifest.agent,
+        # этап 6: агент — имя и хэш файла реестра (бюджет и надстройка промпта — часть испытуемого)
+        "agent": (
+            {
+                "name": manifest.agent,
+                "registry": _file_sha(PRISM / "agents" / f"{manifest.agent}.yaml"),
+            }
+            if manifest.agent
+            else None
+        ),
         "skills": manifest.skills,
         "rules": rules,
     }

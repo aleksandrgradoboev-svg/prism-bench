@@ -48,6 +48,14 @@ class RunResult(BaseModel):
     reasoning_effort: str = ""  # ручка КАНАЛА, не факт о модели
     generated_at: str = ""  # ISO-время ответа модели
     provenance: str = ""  # "" измерено при генерации | "восстановлено" дозаполнено постфактум
+    # НАШЕ (этап 6, издание agent): ход агента. invalid — сбой стенда/провайдера (429 после
+    # повторов, обрыв, отказ навигатора): прогон в баллы не идёт (success=False), resume повторит.
+    # Исчерпанный бюджет — не invalid, а поведение испытуемого (stopped_by=budget:*).
+    agent: str = ""
+    agent_turns: int = 0
+    agent_tool_calls: int = 0
+    stopped_by: str = ""
+    invalid: bool = False
 
 
 class DeterminismResult(BaseModel):

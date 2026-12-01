@@ -145,6 +145,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
                 ("--models", args.models, [manifest.model]),
                 ("--navigator", args.navigator, manifest.navigator),
                 ("--edition", args.edition if args.edition != "core" else None, manifest.edition),
+                ("--agent", args.agent, manifest.agent),
             )
             if given and given != want
         ]
@@ -153,10 +154,11 @@ def cmd_generate(args: argparse.Namespace) -> int:
                 f"--subject {args.subject}: слои задаёт манифест, флаги {', '.join(clash)} "
                 f"с ним расходятся — уберите их"
             )
-        args.models, args.navigator, args.edition = (
+        args.models, args.navigator, args.edition, args.agent = (
             [manifest.model],
             manifest.navigator,
             manifest.edition,
+            manifest.agent,
         )
 
     runner = GenerationRunner(
@@ -165,6 +167,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
         retries=args.retries,
         verbose=True,
         navigator=args.navigator,  # НАША правка (этап 3)
+        agent=args.agent,  # НАША правка (этап 6): только с изданием mode: agent
     )
 
     if args.dry_run:  # предполётная оценка стоимости, без сети
@@ -719,6 +722,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="категория задач (T — НАША: правдивость)",
     )
     ge.add_argument("--edition", default="core", help="издание из editions/ (по умолчанию core)")
+    ge.add_argument(
+        "--agent",
+        default=None,
+        help="агент из agents/ (НАШЕ, этап 6; только с --edition agent, по умолчанию builtin)",
+    )
     ge.add_argument("--models", nargs="*", default=None, help="ключи моделей (по умолчанию все)")
     ge.add_argument(
         "--tasks", nargs="*", default=None, help="id задач (по умолчанию все категории)"
