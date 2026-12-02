@@ -165,6 +165,29 @@ services:
         target: C:\certs
         read_only: true
 
+  # АГЕНТ «DoC&coD» (этап 6д): docker/docicod/ — сервер opencode с конфигом, плагинами и агентами расширения DoC&coD
+  # (их приносит пользователь: docker/docicod/prepare.ps1). Ход — свой каталог и сессия на сервере (адаптер
+  # harness/agents/opencode.py). Порт хосту не публикуется — к серверу обращается только харнесс.
+  #   docker compose up -d navigator agent-docicod
+  agent-docicod:
+    build:
+      context: ./docker/docicod
+    image: prism-agent-docicod:dev
+    isolation: ${PRISM_ISOLATION:-hyperv}
+    hostname: agent-docicod
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      LITELLM_API_KEY: ${LITELLM_API_KEY:-}
+      PRISM_DOCICOD_MODELS: ${PRISM_DOCICOD_MODELS:-glm-5.3-flash,glm-5.3}
+      PRISM_NAVIGATOR_URL: ${PRISM_NAVIGATOR_URL:-http://navigator:8788/mcp}
+    volumes:
+      - type: bind
+        source: ./certs
+        target: C:\certs
+        read_only: true
+
   navigator-index:
     image: prism-navigator-gyrfalcon:0.1.27
     isolation: ${PRISM_ISOLATION:-hyperv}

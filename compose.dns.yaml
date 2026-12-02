@@ -11,3 +11,7 @@ services:
     dns:
       - ${PRISM_DNS_1:?PRISM_DNS_1 — внутренний DNS площадки (см. .env.example)}
       - ${PRISM_DNS_2:-${PRISM_DNS_1}}
+  agent-docicod:    # этап 6д: opencode DoC&coD ходит к шлюзу моделей сам
+    dns:
+      - ${PRISM_DNS_1:?PRISM_DNS_1 — внутренний DNS площадки (см. .env.example)}
+      - ${PRISM_DNS_2:-${PRISM_DNS_1}}
