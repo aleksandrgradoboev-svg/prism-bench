@@ -1,0 +1,12 @@
+# Испытуемый «glm53flash-gyrfalcon-docicod»: агент DoC&coD (сервис agent-docicod, режим `code`) на модели
+# glm53_flash_litellm, навигатор gyrfalcon стенда. Сравнивать с glm53flash-gyrfalcon-builtin и -bismarck — та же
+# модель, тот же навигатор и то же время на ход; отличается харнесс. Предел вызовов — свой у продукта (анти-луп
+# DoC&coD считает серию вызовов без пояснений, а не их общее число — agents/docicod.yaml).
+# Запуск: docker compose up -d navigator agent-docicod
+#         prism generate --category B --subject subjects/glm53flash-gyrfalcon-docicod.yaml
+model: glm53_flash_litellm
+navigator: gyrfalcon
+edition: agent
+agent: docicod
+skills: null   # этап 7
+rules: null

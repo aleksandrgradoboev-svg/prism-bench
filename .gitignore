@@ -69,3 +69,6 @@ results/.measure_cache/
 
 # Связка Бисмарка (этап 6в): приносит пользователь, docker/bismarck/prepare.ps1 — не в git
 docker/bismarck/bundle/
+
+# Связка DoC&coD (этап 6д): приносит пользователь, docker/docicod/prepare.ps1 — не в git
+docker/docicod/bundle/

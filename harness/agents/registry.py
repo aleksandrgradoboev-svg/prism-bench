@@ -17,8 +17,9 @@ AGENTS_DIR = PRISM / "agents"
 def _kinds() -> dict[str, type[AgentAdapter]]:
     from .bismarck import BismarckAgent
     from .builtin import BuiltinLoopAgent
+    from .opencode import OpencodeAgent
 
-    return {"builtin": BuiltinLoopAgent, "bismarck": BismarckAgent}
+    return {"builtin": BuiltinLoopAgent, "bismarck": BismarckAgent, "opencode": OpencodeAgent}
 
 
 def identity(cfg: dict) -> dict:
@@ -30,6 +31,10 @@ def identity(cfg: dict) -> dict:
         from .bismarck import identity as bismarck_identity
 
         return bismarck_identity(cfg)
+    if cfg.get("kind") == "opencode":
+        from .opencode import identity as opencode_identity
+
+        return opencode_identity(cfg)
     return {}
 
 

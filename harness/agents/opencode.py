@@ -1,0 +1,301 @@
+"""Адаптер агента на сервере opencode по HTTP (НАША доработка, этап 6д) — DoC&coD и любой opencode.
+
+Сервер — сервис compose (DoC&coD: `agent-docicod`, docker/docicod/): конфиг, плагины и агенты продукта
+собраны в нём при старте, харнесс их не трогает. Чистоту прогона даёт СВОЙ КАТАЛОГ на каждый ход:
+opencode держит экземпляр на каталог (параметр directory запроса), сессия и файлы хода живут в нём.
+
+Шаги контракта (harness/agents/base.py):
+  start     здоровье сервера (GET /global/health)
+  submit    каталог хода (создаётся командой оболочки сервера из служебной сессии в корне — opencode сам
+            каталог экземпляра не создаёт), сессия в нём (POST /session), вопрос в рамке промпта категории асинхронно
+            (POST /session/{id}/prompt_async) агенту-режиму реестра (у DoC&coD — `code`, режим по умолчанию)
+            с моделью манифеста; навигатор продукт берёт из своего конфига, ПРОЕКТ задачи называется в тексте
+            (project_hint) — так пользователь и называет DoC&coD проект в работе
+  interact  запросы разрешений — «once» (агент работает в своём контейнере); вопросы агента — ответ политики
+            реестра текстом, не отказом (отказ останавливает ход)
+  wait      опрос состояния до простоя; вышло время — abort, ход оценивается как есть (budget:wall)
+  collect   последняя реплика ассистента (текст без служебных частей); токены и шаги — по step-finish;
+            вызовы инструментов с аргументами — в журнал; ошибка провайдера в ответе — сбой стенда (invalid)
+  teardown  удалить сессию, погасить экземпляр каталога и удалить каталог (сбой здесь итог не меняет)
+
+Бюджет со стороны призмы — только время: вызовы инструментов и шаги ограничивает сам продукт (у DoC&coD —
+плагин анти-лупа), иначе мерился бы предел призмы, а не поведение продукта.
+"""
+
+from __future__ import annotations
+
+import re
+import time
+import uuid
+
+import requests
+
+from .base import AgentAdapter, AgentBudget, AgentOutcome, AgentTask
+
+POLL_S = 2.0
+START_GRACE_S = (
+    60.0  # сколько ждать, пока ход хотя бы начнётся (сервер не взял вопрос — сбой стенда)
+)
+ABORTED = "MessageAbortedError"
+SHELL_OK = "prism-shell-ok"
+
+
+class OpencodeError(RuntimeError):
+    """Сервер opencode отказал или не ответил — сбой стенда (run_agent пометит ход invalid)."""
+
+
+class OpencodeAgent(AgentAdapter):
+    name = "opencode"
+
+    def prepare(self, setup):
+        super().prepare(setup)
+        from harness.navigators.registry import resolve_url
+
+        cfg = setup.config
+        self.name = cfg.get("name", self.name)
+        self.base = resolve_url(cfg["url"]).rstrip("/")
+        self.mode = cfg.get("agent", "")  # агент-режим продукта; пусто — режим по умолчанию сервера
+        self.provider = cfg.get("provider", "litellm")
+        self.ws_root = cfg.get("workspace_root", "C:\\run\\ws").rstrip("\\/")
+        self.hint = cfg.get("project_hint", "")
+        self.timeout = float(cfg.get("timeout_s", 60))
+        self.poll_s = float(cfg.get("poll_s", POLL_S))
+        self.start_grace_s = float(cfg.get("start_grace_s", START_GRACE_S))
+        self.http = requests.Session()
+        self.http.trust_env = False  # прокси хоста к сервису стенда не относятся
+        self.directory = ""
+        self.sid = ""
+        self.out = AgentOutcome()
+        self.answered: set[str] = set()
+
+    # ── HTTP ────────────────────────────────────────────────────────────────
+    def _call(
+        self,
+        method: str,
+        path: str,
+        body=None,
+        params: dict | None = None,
+        ok=(200, 204),
+        directory: str | None = None,
+    ):
+        # API v2 (/api/…) адресует каталог параметром location[directory], прежний — directory
+        d = self.directory if directory is None else directory
+        q = {"directory": d} if d and not path.startswith("/api/") else {}
+        q.update(params or {})
+        try:
+            r = self.http.request(
+                method, self.base + path, json=body, params=q, timeout=self.timeout
+            )
+        except requests.RequestException as e:
+            raise OpencodeError(f"{method} {path}: {e}") from e
+        if r.status_code not in ok:
+            raise OpencodeError(f"{method} {path}: HTTP {r.status_code} {r.text[:300]}")
+        r.encoding = "utf-8"
+        return r.json() if r.content else None
+
+    # ── шаги контракта ──────────────────────────────────────────────────────
+    def start(self) -> None:
+        self._call("GET", "/global/health")
+
+    def submit(self, task: AgentTask) -> None:
+        self.task = task
+        name = f"{task.id}-{uuid.uuid4().hex[:8]}"
+        # opencode каталог экземпляра не создаёт (ENOENT в FileSystem.access) — создаём его сами, но
+        # средствами сервера: служебная сессия в корне и команда оболочки без модели (shell сервера — pwsh)
+        self._root_shell(
+            f"New-Item -ItemType Directory -Force '{name}' -ErrorAction Stop | Out-Null"
+        )
+        self.directory = f"{self.ws_root}\\{name}"
+        self.sid = self._call("POST", "/session", {"title": f"prism {task.id}"})["id"]
+        text = f"{task.system}\n\n---\n\n{task.prompt}" if task.system else task.prompt
+        if self.hint and self.setup.tools is not None:  # B/T: навигатор стенда, проект = id задачи
+            text = f"{text}\n\n{self.hint.format(project=task.id)}"
+        body: dict = {"parts": [{"type": "text", "text": text}]}
+        if self.mode:
+            body["agent"] = self.mode
+        if self.setup.model_api_id:
+            body["model"] = {"providerID": self.provider, "modelID": self.setup.model_api_id}
+        self._call("POST", f"/session/{self.sid}/prompt_async", body)
+
+    def wait(self, budget: AgentBudget) -> None:
+        out, start = self.out, time.monotonic()
+        busy_seen = False
+        try:
+            while True:
+                if budget.wall_s and time.monotonic() - start > budget.wall_s:
+                    self._call("POST", f"/session/{self.sid}/abort")
+                    out.stopped_by = "budget:wall"
+                    break
+                self._answer_permissions()
+                self._answer_questions()
+                st = (self._call("GET", "/session/status") or {}).get(self.sid)
+                if st and st.get("type") != "idle":
+                    busy_seen = True
+                elif busy_seen or self._has_reply():
+                    break
+                elif time.monotonic() - start > self.start_grace_s:
+                    # ни разу не занят и ответа нет: сервер вопрос не взял (режим, модель, конфиг) —
+                    # collect пометит ход invalid, а не ждать предел времени (или вечно при wall_s=0)
+                    break
+                time.sleep(self.poll_s)
+        finally:
+            out.elapsed = round(time.monotonic() - start, 3)
+
+    def collect(self) -> AgentOutcome:
+        out = self.out
+        msgs = [m for m in (self._call("GET", f"/session/{self.sid}/message") or [])]
+        assistant = [m for m in msgs if (m.get("info") or {}).get("role") == "assistant"]
+        if not assistant:
+            out.invalid, out.error = True, f"{self.name}: нет ответа ассистента"
+            return out
+        for m in assistant:
+            for p in m.get("parts") or []:
+                if p.get("type") == "tool":
+                    out.tool_calls += 1
+                    out.journal.append(
+                        [p.get("tool", ""), (p.get("state") or {}).get("input") or {}]
+                    )
+                elif p.get("type") == "step-finish":
+                    # opencode делит счёт: total = input + output + reasoning + cache (замер 03.12.2026:
+                    # input 2085 при cache.read 36288). Приводим к семантике OpenAI, как у встроенного цикла
+                    # (adapters/openai_compat.py): кэш — внутри входа, рассуждения — внутри выхода.
+                    out.turns += 1
+                    tk = p.get("tokens") or {}
+                    cache = tk.get("cache") or {}
+                    reasoning = int(tk.get("reasoning") or 0)
+                    out.tokens_input += (
+                        int(tk.get("input") or 0)
+                        + int(cache.get("read") or 0)
+                        + int(cache.get("write") or 0)
+                    )
+                    out.tokens_output += int(tk.get("output") or 0) + reasoning
+                    out.tokens_reasoning += reasoning
+                    out.tokens_cached += int(cache.get("read") or 0)
+        last = assistant[-1]
+        info = last.get("info") or {}
+        out.answer = "\n".join(
+            p.get("text", "")
+            for p in last.get("parts") or []
+            if p.get("type") == "text" and not p.get("synthetic")
+        ).strip()
+        out.answered_by = info.get("modelID", "")
+        out.finish_reason = info.get("finish", "") or ""
+        err = next(
+            (
+                (m.get("info") or {}).get("error")
+                for m in assistant
+                if (m.get("info") or {}).get("error")
+            ),
+            None,
+        )
+        if err and err.get("name") != ABORTED:
+            detail = (err.get("data") or {}).get("message") or err.get("name")
+            out.invalid, out.error = True, f"{self.name}: {detail}"
+        if not out.stopped_by:
+            out.stopped_by = "error" if out.invalid else "answer"
+        return out
+
+    def teardown(self) -> None:
+        if not self.directory:
+            return
+        try:
+            if self.sid:
+                self._call("DELETE", f"/session/{self.sid}")
+        finally:
+            try:
+                self._call("POST", "/instance/dispose")  # отпустить каталог до удаления
+                name = self.directory.rsplit("\\", 1)[-1]
+                self._root_shell(f"Remove-Item -Recurse -Force '{name}' -ErrorAction Stop")
+            finally:
+                self.http.close()
+
+    def _root_shell(self, command: str) -> None:
+        """Команда оболочки сервера в корне рабочих каталогов — служебной сессией, без обращения к модели.
+
+        Статус вызова оболочки — «completed» и при ошибке команды (проба 03.12.2026), поэтому успех
+        подтверждает метка в выводе: команда идёт с -ErrorAction Stop, после ошибки метка не печатается.
+        """
+        root = self._call("POST", "/session", {"title": "prism: служебная"}, directory=self.ws_root)
+        try:
+            body = {"agent": self.mode or "build", "command": f"{command}; '{SHELL_OK}'"}
+            res = self._call("POST", f"/session/{root['id']}/shell", body, directory=self.ws_root)
+            tool = next((p for p in (res or {}).get("parts") or [] if p.get("type") == "tool"), {})
+            state = tool.get("state") or {}
+            if SHELL_OK not in str(state.get("output") or ""):
+                detail = state.get("error") or str(state.get("output") or state)[:300]
+                raise OpencodeError(f"оболочка сервера: {command}: {detail}")
+        finally:
+            self._call("DELETE", f"/session/{root['id']}", directory=self.ws_root)
+
+    # ── interact: разрешения и вопросы ──────────────────────────────────────
+    def _answer_permissions(self) -> None:
+        loc = {"location[directory]": self.directory}
+        # API v2 — с opencode 1.19; на старом сервере 404 значит «запросов нет», а не сбой хода
+        res = self._call("GET", "/api/permission/request", params=loc, ok=(200, 404))
+        data = (res or {}).get("data") or []
+        for p in data:
+            if p.get("sessionID") != self.sid or p.get("id") in self.answered:
+                continue
+            self._call(
+                "POST", f"/api/session/{self.sid}/permission/{p['id']}/reply", {"reply": "once"}
+            )
+            self.answered.add(p["id"])
+
+    def _answer_questions(self) -> None:
+        loc = {"location[directory]": self.directory}
+        res = self._call("GET", "/api/question/request", params=loc, ok=(200, 404))
+        data = (res or {}).get("data") or []
+        for q in data:
+            if q.get("sessionID") != self.sid or q.get("id") in self.answered:
+                continue
+            qs = [x for x in q.get("questions") or [] if isinstance(x, dict)]
+            answer = self.interact(" ".join(str(x.get("question", "")) for x in qs))
+            # ответ на каждый вопрос — список «выбранных меток»; свой текст — одной меткой
+            self._call(
+                "POST",
+                f"/api/session/{self.sid}/question/{q['id']}/reply",
+                {"answers": [[answer]] * max(1, len(qs))},
+            )
+            self.answered.add(q["id"])
+
+    def _has_reply(self) -> bool:
+        """Сервер уже простаивает, а занятым мы его не застали (короткий ход) — есть ли готовый ответ."""
+        msgs = self._call("GET", f"/session/{self.sid}/message") or []
+        last = msgs[-1].get("info") if msgs else None
+        return bool(
+            last and last.get("role") == "assistant" and (last.get("time") or {}).get("completed")
+        )
+
+
+def identity(cfg: dict) -> dict:
+    """Версии для отпечатка: opencode (GET /global/health) и продукт — по каталогу плагинов в конфиге
+    сервера (`…/<издатель>.<имя>-<версия>/plugin/…`). Не ответил — сбой стенда до прогона."""
+    from harness.navigators.registry import resolve_url
+
+    base = resolve_url(cfg["url"]).rstrip("/")
+    s = requests.Session()
+    s.trust_env = False
+    timeout = float(cfg.get("timeout_s", 60))
+    try:
+        h = s.get(base + "/global/health", timeout=timeout)
+        h.raise_for_status()
+        c = s.get(base + "/config", timeout=timeout)
+        c.raise_for_status()
+        c.encoding = "utf-8"
+        plugins = (c.json() or {}).get("plugin") or []
+        version = (h.json() or {}).get("version", "?")
+    except (requests.RequestException, ValueError, AttributeError) as e:
+        raise OpencodeError(f"сервер opencode не отвечает ({base}): {e}") from e
+    ident = {"server": f"opencode@{version}"}
+    product = _product_from_plugins(plugins)
+    if product:
+        ident["product"] = product
+    return ident
+
+
+def _product_from_plugins(plugins: list) -> str:
+    for p in plugins:
+        m = re.search(r"/([\w.-]+?)-(\d+(?:\.\d+)+)/plugin/", str(p))
+        if m:
+            return f"{m.group(1)}@{m.group(2)}"
+    return ""
