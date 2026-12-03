@@ -1,0 +1,18 @@
+# spec-mcp — второй MCP-навигатор стенда (этап 8б): заглушка поверх config_spec задачи, сервис
+# `navigator-spec` в compose.yaml, код — docker/navigator-spec/server.py. Нарочно не похож на gyrfalcon
+# (свои инструменты, ответ JSON): подключается этим файлом и сервисом, без правки кода харнесса.
+# Как испытуемый годится для контроля: знает о конфигурации ровно то, что спек, — ни кода, ни справки.
+name: spec-mcp
+kind: mcp
+url: env:PRISM_NAVIGATOR_SPEC_URL|http://navigator-spec:8789/mcp
+bind:
+  project: "{task}"
+timeout_s: 60
+# prism nav-parity --navigator spec-mcp: структура — metadata_object по имени; «нет» — found=false.
+parity:
+  object_tool: metadata_object
+  object_arg: object
+  not_found: '"found": false'
+  register_type:
+    Balance: '"register_type": "Balance"'
+    Turnovers: '"register_type": "Turnovers"'

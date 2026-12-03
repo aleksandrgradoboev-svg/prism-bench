@@ -117,6 +117,23 @@ services:
         target: C:\nav
         read_only: true
 
+  # ВТОРОЙ НАВИГАТОР (этап 8б): заглушка поверх config_spec задачи (docker/navigator-spec/server.py) — сменность
+  # навигатора делом: подключается этим сервисом и navigators/spec-mcp.yaml, без правки кода харнесса. Свои
+  # инструменты и формат ответа; данные — спеки задач из образа харнесса. Индекс не нужен, наружу не ходит.
+  #   docker compose up -d navigator-spec            # http://navigator-spec:8789/mcp внутри сети nat
+  #   docker compose run --rm harness nav-parity --navigator spec-mcp
+  navigator-spec:
+    image: prism-harness:dev
+    isolation: ${PRISM_ISOLATION:-hyperv}
+    hostname: navigator-spec
+    entrypoint: ["C:\\venv\\Scripts\\python.exe", "C:\\nav-spec\\server.py"]
+    command: ["--port", "8789"]
+    volumes:
+      - type: bind
+        source: ./docker/navigator-spec
+        target: C:\nav-spec
+        read_only: true
+
   # RUN_CODE (этап 6б): исполнение функции кандидата на пустой базе задачи — MCP-инструмент агента,
   # подключается манифестом (tools: [run-code]). Код кандидата исполняется ЗДЕСЬ, поэтому: только
   # internal-сеть (наружу не выйти), ни .env, ни ключа, ни томов — каждая база одноразовая внутри
