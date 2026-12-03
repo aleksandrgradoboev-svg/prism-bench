@@ -4,5 +4,5 @@ model: glm53_litellm
 navigator: gyrfalcon
 edition: core
 agent: null    # этап 6
-skills: null   # этап 7
+skills: null   # без слоя скиллов
 rules: null

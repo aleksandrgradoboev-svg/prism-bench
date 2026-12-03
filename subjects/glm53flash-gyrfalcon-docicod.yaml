@@ -8,5 +8,5 @@ model: glm53_flash_litellm
 navigator: gyrfalcon
 edition: agent
 agent: docicod
-skills: null   # этап 7
+skills: null   # без добавочного слоя; свои скиллы агента (11 в расширении DoC&coD) — часть агента
 rules: null
