@@ -8,5 +8,5 @@ navigator: gyrfalcon
 edition: agent
 agent: builtin
 tools: [run-code]
-skills: null   # этап 7
+skills: null   # без слоя скиллов
 rules: null

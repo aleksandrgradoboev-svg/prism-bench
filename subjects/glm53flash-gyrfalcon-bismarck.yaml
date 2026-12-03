@@ -7,5 +7,5 @@ model: glm53_flash_litellm
 navigator: gyrfalcon
 edition: agent
 agent: bismarck
-skills: null   # этап 7
+skills: null   # без добавочного слоя; свои скиллы агента (88 в связке Бисмарка) — часть агента
 rules: null

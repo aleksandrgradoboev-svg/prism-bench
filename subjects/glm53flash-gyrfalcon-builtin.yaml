@@ -6,5 +6,5 @@ model: glm53_flash_litellm
 navigator: gyrfalcon
 edition: agent
 agent: builtin
-skills: null   # этап 7
+skills: null   # без слоя скиллов
 rules: null

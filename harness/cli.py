@@ -423,6 +423,28 @@ def cmd_nav_parity(args: argparse.Namespace) -> int:
     return 0 if rep.ok else 1
 
 
+def cmd_skills(args: argparse.Namespace) -> int:
+    """НАША команда (этап 7): разложить скиллы манифеста на коммите и показать их отпечаток."""
+    from harness.skills import SkillsError, materialize, safe_repo
+    from harness.subject import load_manifest
+
+    m = load_manifest(args.subject)
+    if m.skills is None:
+        console.print(f"  [yellow]● в манифесте {m.name} слоя скиллов нет (skills: null)[/yellow]")
+        return 1
+    try:
+        mat = materialize(m.skills)
+    except SkillsError as e:
+        console.print(f"  [red]● скиллы не собраны:[/red] {e}", highlight=False)
+        return 1
+    console.print(f"  репозиторий {safe_repo(m.skills.repo)}", highlight=False)
+    console.print(json.dumps(mat.identity(m.skills), ensure_ascii=False, indent=2), highlight=False)
+    console.print(f"  каталог {mat.dir}", highlight=False)
+    if args.list:
+        console.print("  " + ", ".join(mat.names), highlight=False)
+    return 0
+
+
 def cmd_artifacts(args: argparse.Namespace) -> int:
     """Развернуть запись оценок обратно в сырьё прогона (логи 1С как они были).
 
@@ -969,6 +991,14 @@ def build_parser() -> argparse.ArgumentParser:
     np_.add_argument("--navigator", default="gyrfalcon", help="имя из navigators/")
     np_.add_argument("--task", nargs="*", default=None, metavar="ID", help="только эти задачи")
     np_.set_defaults(func=cmd_nav_parity)
+
+    sk = sub.add_parser(
+        "skills",
+        help="этап 7: разложить скиллы манифеста на коммите (work/skills) и показать их отпечаток",
+    )
+    sk.add_argument("--subject", required=True, help="манифест испытуемого (subjects/<имя>.yaml)")
+    sk.add_argument("--list", action="store_true", help="перечислить скиллы")
+    sk.set_defaults(func=cmd_skills)
 
     rc = sub.add_parser(
         "run-code-serve",

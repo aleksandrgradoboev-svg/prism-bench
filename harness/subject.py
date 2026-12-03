@@ -29,6 +29,7 @@ import yaml
 from pydantic import BaseModel
 
 from harness.loaders import PRISM
+from harness.skills import SkillsSpec
 
 SUBJECTS_DIR = PRISM / "subjects"
 FP_LEN = 16  # знаков hex: 64 бита — коллизий между испытуемыми одного стенда не будет
@@ -43,7 +44,9 @@ class Manifest(BaseModel):
     edition: str = "core"  # editions/<имя>.yaml
     agent: str | None = None  # этап 6
     tools: list[str] | None = None  # этап 6б: доп. MCP-сервисы агента (navigators/<имя>.yaml)
-    skills: dict | None = None  # этап 7: {repo, commit, include}
+    skills: SkillsSpec | None = (
+        None  # этап 7: {repo, commit, path, mode, include} — harness/skills.py
+    )
     rules: str | None = None  # путь к файлу правил относительно корня репозитория
 
 
@@ -171,11 +174,19 @@ def subject_identity(
     prompts: dict,
     tools_ident: list[dict] | None = None,
     agent_ident: dict | None = None,
+    skills_ident: dict | None = None,
 ) -> dict:
     """Каноническое описание испытуемого — то, что хэшируется в отпечаток.
 
     nav_ident — готовый navigator_identity(): навигатор один на эксперимент, опрашивается раз.
+    skills_ident — Materialized.identity() (этап 7): полный коммит и хэш разложенного дерева; без него —
+    заявленное в манифесте (так считают только тесты: прогон всегда раскладывает скиллы до отпечатка).
     """
+    skills = manifest.skills
+    if skills_ident is not None:
+        skills = skills_ident
+    elif isinstance(skills, BaseModel):
+        skills = skills.model_dump(exclude={"repo"})  # адрес — не испытуемый (harness/skills.py)
     rules = None
     if manifest.rules:
         rules = {"path": manifest.rules, "sha": _file_sha(PRISM / manifest.rules)}
@@ -197,7 +208,7 @@ def subject_identity(
             if manifest.agent
             else None
         ),
-        "skills": manifest.skills,
+        "skills": skills,
         "rules": rules,
     }
     # этап 6б: ключ появляется только при наличии сервисов — у прежних испытуемых отпечаток прежний
