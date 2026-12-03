@@ -137,6 +137,11 @@ class GenerationRunner:
         keys = [k for k in (model_keys or list(self.models)) if k in self.models]
         agent_name = self.agent_name or (manifest.agent if manifest is not None else None)
         self.agent_cfg = None  # от прошлого эксперимента этого раннера агент не наследуется
+        self.skills = None  # этап 7: раскладывается в _identify_subjects; тоже не наследуется
+        if manifest is not None and manifest.skills is not None:
+            from harness.skills import check_skills_delivery
+
+            check_skills_delivery(edition.mode, agent_name or "builtin")
         if edition.mode == "agent":
             from harness.agents import registry as agent_registry
 
@@ -661,6 +666,20 @@ class GenerationRunner:
             from harness.agents import registry as agent_registry
 
             agent_ident = agent_registry.identity(self.agent_cfg)
+        # этап 7: скиллы раскладываются до отпечатка — в него идёт хэш дерева, а не заявка манифеста;
+        # не собрались (нет коммита, каталога, скиллов) — прогон падает здесь, а не меряет «без скиллов»
+        skills_ident = None
+        self.skills = None
+        if keys and manifest is not None and manifest.skills is not None:
+            from harness.skills import materialize
+
+            self.skills = materialize(manifest.skills)
+            skills_ident = self.skills.identity(manifest.skills)
+            self._progress(
+                f"  ● скиллы: {len(self.skills.names)} · {self.skills.commit[:12]} · "
+                f"{manifest.skills.mode} · дерево {self.skills.tree}",
+                style="dim",
+            )
         out: dict[str, str] = {}
         for key in keys:
             m = (
@@ -682,10 +701,21 @@ class GenerationRunner:
                 )
             )
             ident = subj.subject_identity(
-                m, self.models[key], self.params, nav_ident, self.prompts, tools_ident, agent_ident
+                m,
+                self.models[key],
+                self.params,
+                nav_ident,
+                self.prompts,
+                tools_ident,
+                agent_ident,
+                skills_ident,
             )
             fp = subj.fingerprint(ident)
             exp.subjects[key] = {"manifest": m.name, "fingerprint": fp, "identity": ident}
+            if skills_ident is not None:  # адрес — рядом с отпечатком, не в нём (harness/skills.py)
+                from harness.skills import safe_repo
+
+                exp.subjects[key]["skills_repo"] = safe_repo(manifest.skills.repo)
             out[key] = fp
         exp.stand = subj.stand_info()
         return out

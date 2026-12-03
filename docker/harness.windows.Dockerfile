@@ -58,6 +58,16 @@ ARG JRE_SHA256=e15ee1e54a5a3b38027a09cedfa87bc3348d7dd3ce50866dd3d9671d7fffc6c1
 
 ENV PRISM_JAVA=C:\jre\bin\java.exe
 
+# git (MinGit) — слой скиллов испытуемого (этап 7) задаётся «репозиторий + коммит»: харнесс берёт
+# репозиторий ровно на этом коммите (harness/skills.py). MinGit — переносимая сборка Git for Windows
+# без установщика; хэш — поле digest релиза.
+ARG MINGIT_TAG=v2.56.1.windows.2
+ARG MINGIT_FILE=MinGit-2.56.1.2-64-bit.zip
+ARG MINGIT_SHA256=e9a9cad9be796c049d2bf709aadb728d85615011675b8e0c67548bda66f30d28
+# Не в PATH: блок «стенд» (subject.stand_info) зовёт git по PATH для коммита харнесса — в образе .git нет,
+# и поведение там прежнее. Скиллам git указывается явно.
+ENV PRISM_GIT=C:\mingit\cmd\git.exe
+
 # Коммит харнесса для блока «стенд» результата (harness/subject.py): .git в контекст сборки не идёт,
 # поэтому коммит приходит аргументом — compose берёт его из PRISM_HARNESS_COMMIT (см. compose.yaml).
 ARG HARNESS_COMMIT=""
@@ -75,6 +85,9 @@ RUN function Get-Pinned($url, $sha, $out) { `
     Get-Pinned \"https://github.com/adoptium/temurin21-binaries/releases/download/$env:JRE_TAG/$env:JRE_FILE\" $env:JRE_SHA256 C:\jre.zip; `
     Expand-Archive C:\jre.zip -DestinationPath C:\jre-x; Remove-Item C:\jre.zip; `
     Move-Item (Get-ChildItem C:\jre-x -Directory | Select-Object -First 1).FullName C:\jre; Remove-Item C:\jre-x; `
+    Get-Pinned \"https://github.com/git-for-windows/git/releases/download/$env:MINGIT_TAG/$env:MINGIT_FILE\" $env:MINGIT_SHA256 C:\mingit.zip; `
+    Expand-Archive C:\mingit.zip -DestinationPath C:\mingit; Remove-Item C:\mingit.zip; `
+    & C:\mingit\cmd\git.exe --version; `
     & C:\prism\tools\onescript\bin\oscript.exe -version; `
     & $env:PRISM_JAVA -version
 
