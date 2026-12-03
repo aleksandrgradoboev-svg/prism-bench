@@ -24,6 +24,21 @@ from harness.agents.opencode import OpencodeAgent, OpencodeError, identity
 
 CODE = "```bsl\nФункция Ф() Экспорт\nКонецФункции\n```"
 PLUGIN = "file:///C:/docicod/ext/docicod.docicod-vscode-2.1.44/plugin/plugin-loop-guard.js"
+LAYER = ["db-create", "epf-build"]
+OWN_SKILLS = [
+    {
+        "name": "grill-me",
+        "description": "Допрос",
+        "location": "C:\\ext\\grill-me\\SKILL.md",
+        "content": "тело",
+    },
+    {
+        "name": "customize-opencode",
+        "description": "Настройка",
+        "location": "<built-in>",
+        "content": "встроенный",
+    },
+]
 
 
 def _assistant(parts, error=None):
@@ -72,13 +87,16 @@ OK_MESSAGES = [
 class Fake:
     """Поддельный opencode. busy — сколько опросов статуса сессия занята (None — всегда)."""
 
-    def __init__(self, messages=OK_MESSAGES, busy=2, ask=False, v2=True, shell_ok=True):
+    def __init__(self, messages=OK_MESSAGES, busy=2, ask=False, v2=True, shell_ok=True, sees=None):
         self.messages, self.busy, self.ask = messages, busy, ask
         self.v2, self.shell_ok = v2, shell_ok
         self.calls: list[tuple[str, str, dict, dict | None]] = []
         self.prompted = False
         self.perm_done = self.q_done = False
         self.shell: list[str] = []
+        # имена скиллов, которые «увидит» сервер в каталоге хода после копирования (None — все из слоя)
+        self.sees = sees
+        self.delivered: list[str] = []
         fake = self
 
         class H(BaseHTTPRequestHandler):
@@ -108,6 +126,9 @@ class Fake:
                     return self._send(200, {"healthy": True, "version": "1.19.4"})
                 if path == "/config":
                     return self._send(200, {"plugin": [PLUGIN]})
+                if path == "/skill":
+                    extra = [{"name": n, "description": "", "content": ""} for n in fake.delivered]
+                    return self._send(200, OWN_SKILLS + (extra if q.get("directory") else []))
                 if path == "/session/status":
                     busy = fake.prompted and (fake.busy is None or fake.busy > 0)
                     if busy and fake.busy is not None:
@@ -150,6 +171,8 @@ class Fake:
                     return self._send(200, {"id": "root" if root else "ses1"})
                 if path == "/session/root/shell":
                     fake.shell.append(body["command"])
+                    if "Copy-Item" in body["command"] and fake.shell_ok:
+                        fake.delivered = list(fake.sees if fake.sees is not None else LAYER)
                     # как настоящий сервер: статус completed и при ошибке команды — успех виден по выводу
                     output = "prism-shell-ok\n" if fake.shell_ok else "New-Item: Access is denied."
                     state = {"status": "completed", "output": output}
@@ -193,9 +216,11 @@ class Fake:
         return [p for m, p, _, _ in self.calls if m == method]
 
 
-def _setup(url, tools=True):
+def _setup(url, tools=True, skills=None):
     cfg = dict(agent_registry.load("docicod"), url=url, poll_s=0.01)
-    return AgentSetup(config=cfg, model_api_id="glm-5.3-flash", tools=object() if tools else None)
+    return AgentSetup(
+        config=cfg, model_api_id="glm-5.3-flash", tools=object() if tools else None, skills=skills
+    )
 
 
 TASK = AgentTask(id="B12", category="B", prompt="Напиши функцию", system="Рамка категории")
@@ -283,10 +308,19 @@ def test_server_down_is_invalid():
 
 def test_identity_reports_opencode_and_product():
     f = Fake()
-    assert identity({"url": f.url}) == {
-        "server": "opencode@1.19.4",
-        "product": "docicod.docicod-vscode@2.1.44",
-    }
+    ident = identity({"url": f.url})
+    sk = ident.pop("skills")
+    assert ident == {"server": "opencode@1.19.4", "product": "docicod.docicod-vscode@2.1.44"}
+    assert sk["count"] == 2 and sk["names"] == ["customize-opencode", "grill-me"]
+    from harness.skills import own_skills
+
+    # содержимое скилла идёт в хэш (у opencode оно есть), путь — нет
+    assert (
+        own_skills([dict(s, location="X") for s in OWN_SKILLS], ("description", "content"))["hash"]
+        == sk["hash"]
+    )
+    edited = [dict(OWN_SKILLS[0], content="правка"), OWN_SKILLS[1]]
+    assert own_skills(edited, ("description", "content"))["hash"] != sk["hash"]
     with pytest.raises(OpencodeError, match="не отвечает"):
         identity({"url": "http://127.0.0.1:9", "timeout_s": 2})
 
@@ -326,3 +360,44 @@ def test_shell_failure_is_reported_not_swallowed():
     out = run_agent(OpencodeAgent(), _setup(f.url), TASK, AgentBudget(wall_s=30))
     assert out.invalid and "Access is denied" in out.error
     assert "/session/ses1/prompt_async" not in f.paths("POST")
+
+
+def _layer():
+    from pathlib import Path
+
+    from harness.skills import Materialized
+
+    return Materialized(
+        Path("work/skills/trees/2299e17cdbd8-full-abcdef12"), "a" * 40, LAYER, "t" * 16
+    )
+
+
+def test_skills_layer_delivered_into_run_dir():
+    f = Fake()
+    out = run_agent(OpencodeAgent(), _setup(f.url, skills=_layer()), TASK, AgentBudget(wall_s=30))
+    assert not out.invalid, out.error
+    cmd = f.shell[0]
+    # одной командой оболочки сервера: каталог хода, копия дерева слоя в <ход>\.docicod\skills, метка — прочь
+    assert "Copy-Item -Recurse 'C:\\prism-skills\\2299e17cdbd8-full-abcdef12'" in cmd
+    assert "\\.docicod\\skills' -ErrorAction Stop" in cmd
+    assert ".prism-skills.json" in cmd
+    # v8path учебной платформы для скриптов скиллов — в корень хода, только вместе со слоем
+    assert "Copy-Item 'C:\\docicod\\v8-project.json'" in cmd and "\\.v8-project.json'" in cmd
+    # сверка: GET /skill каталога хода — до вопроса модели
+    seen_at = next(i for i, c in enumerate(f.calls) if c[1] == "/skill")
+    asked_at = next(i for i, c in enumerate(f.calls) if c[1] == "/session/ses1/prompt_async")
+    assert seen_at < asked_at and f.calls[seen_at][2]["directory"].startswith("C:\\run\\ws\\B12-")
+
+
+def test_skills_layer_not_seen_is_invalid_and_cleaned():
+    f = Fake(sees=["db-create"])
+    out = run_agent(OpencodeAgent(), _setup(f.url, skills=_layer()), TASK, AgentBudget(wall_s=30))
+    assert out.invalid and "не видит 1 из 2" in out.error and "epf-build" in out.error
+    assert not f.prompted  # модель не спрашивали
+    assert any("Remove-Item -Recurse" in c for c in f.shell)  # каталог хода убран
+
+
+def test_no_layer_no_copy():
+    f = Fake()
+    run_agent(OpencodeAgent(), _setup(f.url), TASK, AgentBudget(wall_s=30))
+    assert "Copy-Item" not in f.shell[0] and not [c for c in f.calls if c[1] == "/skill"]

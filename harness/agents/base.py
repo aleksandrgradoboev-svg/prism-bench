@@ -74,6 +74,9 @@ class AgentSetup(BaseModel):
     tools: Any = None
     navigator: dict | None = None
     work_dir: str = ""
+    # Этап 7б: слой скиллов манифеста (harness.skills.Materialized) — доставляет адаптер родным механизмом
+    # агента; None — слоя нет (свои скиллы агента при этом остаются: они часть агента)
+    skills: Any = None
 
 
 class AgentOutcome(BaseModel):

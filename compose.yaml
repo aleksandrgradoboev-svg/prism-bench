@@ -175,6 +175,9 @@ services:
   agent-docicod:
     build:
       context: ./docker/docicod
+      args:
+        # этап 7б: база — образ учебной платформы (скрипты скиллов исполняют 1cv8t)
+        ONEC_IMAGE: ${PRISM_ONEC_IMAGE:-prism-onec-training:8.5.4.2072}
     image: prism-agent-docicod:dev
     isolation: ${PRISM_ISOLATION:-hyperv}
     hostname: agent-docicod
@@ -189,6 +192,13 @@ services:
       - type: bind
         source: ./certs
         target: C:\certs
+        read_only: true
+      # Этап 7б: слои скиллов, разложенные харнессом (work/skills/trees/<дерево>) — только чтение; адаптер
+      # копирует нужное дерево в каталог хода (<ход>\.docicod\skills), где opencode его и находит.
+      # Каталог должен существовать до старта сервиса: mkdir work\skills\trees
+      - type: bind
+        source: ./work/skills/trees
+        target: C:\prism-skills
         read_only: true
 
   navigator-index:

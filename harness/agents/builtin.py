@@ -10,6 +10,13 @@
 
 Бюджет исчерпан — модель получает последнее обращение с запретом инструментов (tool_choice=none) и
 просьбой ответить: оборвать ход молча значило бы мерить предел, а не испытуемого.
+
+Слой скиллов манифеста (этап 7б, решение 03.12.2026 «без оболочки») доставляется так, как скиллы видит
+Claude Code: имена и описания — в системном промпте, текст — по запросу инструментом `skill(name[, file])`.
+ОБОЛОЧКИ НЕТ: скрипты скиллов здесь не исполняются, `file` читает только файлы внутри каталога скилла. Это
+свойство контрольной руки, а не недоделка: оболочка сделала бы её другим агентом. Скиллы с
+`disable-model-invocation: true` модели не показываются и инструментом не выдаются (так у Claude Code, для
+которого они написаны). Вызов `skill` — обычный вызов инструмента: идёт в журнал и в бюджет вызовов.
 """
 
 from __future__ import annotations
@@ -26,6 +33,33 @@ FINAL_NUDGE = (
     "в требуемом формате по тому, что уже известно."
 )
 TOOL_BUDGET_OUT = "вызов не выполнен: бюджет вызовов инструментов исчерпан"
+SKILL_TOOL = "skill"
+SKILLS_HEADER = (
+    "Доступны скиллы — инструкции для типовых задач. Если скилл подходит к задаче, прочитай его "
+    f"инструментом `{SKILL_TOOL}` (name — имя скилла; file — другой файл внутри скилла, по умолчанию "
+    "SKILL.md). Выполнять команды и скрипты нельзя: оболочки нет."
+)
+
+
+def skill_tool() -> dict:
+    return {
+        "type": "function",
+        "function": {
+            "name": SKILL_TOOL,
+            "description": "Прочитать скилл: SKILL.md или другой файл внутри каталога скилла.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string", "description": "имя скилла из списка"},
+                    "file": {
+                        "type": "string",
+                        "description": "путь внутри скилла; по умолчанию SKILL.md",
+                    },
+                },
+                "required": ["name"],
+            },
+        },
+    }
 
 
 class BuiltinLoopAgent(AgentAdapter):
@@ -33,13 +67,38 @@ class BuiltinLoopAgent(AgentAdapter):
 
     def submit(self, task: AgentTask) -> None:
         self.task = task
-        self.messages = [ChatMessage.system(task.system), ChatMessage.user(task.prompt)]
+        self.skills = []
+        system = task.system
+        if self.setup.skills is not None:
+            from harness.skills import catalog
+
+            self.skills = [s for s in catalog(self.setup.skills) if not s["hidden"]]
+            lines = [f"- {s['name']}: {s['description']}" for s in self.skills]
+            system = "\n\n".join(p for p in (system, SKILLS_HEADER + "\n" + "\n".join(lines)) if p)
+        self.messages = [ChatMessage.system(system), ChatMessage.user(task.prompt)]
         self.out = AgentOutcome()
+
+    def _call_skill(self, args: dict) -> str:
+        from harness.skills import read_skill_file
+
+        name = str(args.get("name") or "")
+        if name not in {s["name"] for s in self.skills}:
+            return f"ошибка: скилла {name!r} нет в списке"
+        try:
+            return read_skill_file(self.setup.skills, name, str(args.get("file") or "SKILL.md"))
+        except ValueError as e:
+            return f"ошибка: {e}"
 
     def wait(self, budget: AgentBudget) -> None:
         setup, out = self.setup, self.out
         provider = setup.tools
         tools = provider.tools() if provider is not None else []
+        if self.skills:
+            if any((t.get("function") or {}).get("name") == SKILL_TOOL for t in tools):
+                raise RuntimeError(
+                    f"инструмент {SKILL_TOOL!r} уже есть у навигатора — скиллы не доставить"
+                )
+            tools = [*tools, skill_tool()]
         max_chars = int(setup.config.get("max_tool_result_chars") or 0)
         # провайдер один на пару (все прогоны) — сбои считаем приращением за ЭТОТ ход
         failures0 = getattr(provider, "failures", 0) if provider is not None else 0
@@ -89,11 +148,12 @@ class BuiltinLoopAgent(AgentAdapter):
                 else:
                     out.tool_calls += 1
                     out.journal.append([tc.name, args])
-                    text = (
-                        provider.call(tc.name, args)
-                        if provider is not None
-                        else (f"ошибка: инструмента {tc.name} нет")
-                    )
+                    if tc.name == SKILL_TOOL and self.skills:
+                        text = self._call_skill(args)
+                    elif provider is not None:
+                        text = provider.call(tc.name, args)
+                    else:
+                        text = f"ошибка: инструмента {tc.name} нет"
                     if max_chars and len(text) > max_chars:
                         text = text[:max_chars] + f"\n… [обрезано: {len(text)} знаков]"
                 self.messages.append(
