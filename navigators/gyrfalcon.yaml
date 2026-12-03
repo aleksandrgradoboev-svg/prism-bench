@@ -9,6 +9,24 @@ url: env:PRISM_NAVIGATOR_URL|http://navigator:8788/mcp
 bind:
   project: "{task}"
 timeout_s: 60
+# Справка платформы (решение 03.12.2026): образ навигатора несёт shcntx_ru.hbk из образа учебной платформы
+# стенда (docker/navigator-gyrfalcon.Dockerfile). tools/list с ней и без неё одинаков — поэтому проба: живой
+# вызов assist_bsl, его признаки справки идут в отпечаток (размер файла и число статей различают версии
+# платформы), а available=false останавливает эксперимент — gyrfalcon без справки здесь не испытуемый.
+# Проект — любая задача из индекса (B12 есть всегда: категория B целиком индексируется navigator-index).
+identity_probe:
+  tool: assist_bsl
+  arguments:
+    project: B12
+    task: ТаблицаЗначений.Сортировать
+    platform_help: true
+    limit: 1
+  fields:
+    - platform_api.cache.source_bytes
+    - platform_api.catalog_items
+  expect:
+    platform_api.available: true
+  hint: "образ навигатора собран без shcntx_ru.hbk — docker compose build navigator"
 # Критерий этапа 3 (prism nav-parity): структура объекта — инструмент object по короткому имени;
 # «не найдено» gyrfalcon сообщает полем found=false.
 parity:

@@ -10,6 +10,22 @@
 #
 # Бинарь — самодостаточный Rust, Server Core для него с запасом; база та же, что у остальных образов
 # стенда (уже в кэше, отдельной загрузки нет).
+#
+# Справка платформы (решение 03.12.2026): assist_bsl подмешивает синтаксис встроенных типов и методов из
+# shcntx_ru.hbk — у разработчика он есть (стоит платформа), значит и у испытуемого «gyrfalcon как есть». Берётся
+# из образа учебной платформы стенда (PRISM_ONEC_IMAGE, тот же, что у harness-onec и run-code): справка той же
+# версии, на которой проверяется код. Сам файл не редистрибутируется — образ собирается из дистрибутива
+# пользователя, как платформа. Без образа платформы навигатор не собирается: справка — часть испытуемого.
+ARG ONEC_IMAGE=prism-onec-training:8.5.4.2072
+FROM ${ONEC_IMAGE} AS platform
+SHELL ["powershell", "-NoLogo", "-NoProfile", "-Command", "$ErrorActionPreference = 'Stop';"]
+# Каталог bin зависит от версии — путь находим, а не пишем; в итоговый образ едет только сам файл (43 МБ).
+RUN $hbk = Get-ChildItem 'C:\Program Files (x86)' -Recurse -Filter shcntx_ru.hbk | Select-Object -First 1; `
+    if (-not $hbk) { throw 'shcntx_ru.hbk в образе платформы не найден' }; `
+    New-Item -ItemType Directory -Force C:\platform-help | Out-Null; `
+    Copy-Item $hbk.FullName C:\platform-help\shcntx_ru.hbk; `
+    $hbk.FullName
+
 FROM mcr.microsoft.com/windows/servercore:ltsc2025
 
 SHELL ["powershell", "-NoLogo", "-NoProfile", "-Command", "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue';"]
@@ -35,11 +51,17 @@ RUN $url = \"https://github.com/aleksandrgradoboev-svg/gyrfalcon/releases/downlo
 # имя проекта для инструментов (параметр project, его подставляет провайдер призмы, модели он не виден).
 COPY docker/navigator-index.ps1 C:/gyrfalcon/navigator-index.ps1
 
+# GYRFALCON_PLATFORM_BIN — каталог, где gyrfalcon ищет shcntx_ru.hbk (без него assist_bsl отвечает
+# platform_api.available=false: «не найден shcntx_ru.hbk»).
+COPY --from=platform C:/platform-help C:/gyrfalcon/platform-bin
+ENV GYRFALCON_PLATFORM_BIN="C:\gyrfalcon\platform-bin"
+
 ENV PATH="C:\gyrfalcon;C:\Windows\system32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0"
 USER ContainerUser
 EXPOSE 8788
 
-# Профиль analysis — «как есть», каким его получает разработчик (решение 01.12.2026); узкие наборы —
-# отдельные испытуемые этапа 6. Только чтение: --auto-update и --allow-rebuild не включаются.
+# Профиль analysis — «как есть», каким его получает разработчик (решение 01.12.2026). Набор инструментов НЕ
+# режется и обёрткой не накрывается (решение 03.12.2026): ширина и форма набора — устройство испытуемого MCP,
+# урезанный gyrfalcon был бы чужой конструкцией из его деталей. Только чтение: --auto-update и --allow-rebuild не включаются.
 ENTRYPOINT ["C:\\gyrfalcon\\gyrfalcon.exe"]
 CMD ["serve", "--index-dir", "C:\\nav\\idx", "--http", "--bind", "0.0.0.0", "--port", "8788", "--profile", "analysis"]

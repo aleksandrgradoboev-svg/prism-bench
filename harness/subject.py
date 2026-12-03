@@ -8,7 +8,8 @@
 манифеста — один отпечаток; смена любого слоя — другой. Отсюда три правила:
 
   * в отпечаток идёт ЗАЯВЛЕННОЕ и РАЗРЕШЁННОЕ (что заказали и с чем реально соединились: версия
-    навигатора из initialize, хэш его tools/list), но не НАБЛЮДАЕМОЕ в ответах — какая модель на деле
+    навигатора из initialize, хэш его tools/list, проба identity_probe из реестра — например, какая
+    справка платформы подключена к навигатору), но не НАБЛЮДАЕМОЕ в ответах — какая модель на деле
     ответила (answered_by), пишется рядом и сверяется отдельно: подмену надо видеть, а не прятать в хэш;
   * в отпечаток НЕ идёт код стенда (коммит харнесса, платформа 1С) — это блок stand: иначе правка README
     «меняла бы испытуемого» (решение 01.12.2026);
@@ -108,13 +109,58 @@ def navigator_identity(nav: dict) -> dict:
         client = McpClient(resolve_url(nav["url"]), timeout=float(nav.get("timeout_s", 60)))
         try:
             tools = client.list_tools()  # заодно предполётная проверка: навигатор жив
+            probe = (
+                probe_identity(client, nav["identity_probe"]) if nav.get("identity_probe") else None
+            )
         finally:
             client.close()
         info = client.server_info
         ident["server"] = f"{info.get('name', '?')}@{info.get('version', '?')}"
         ident["tools"] = _sha(_canon(sorted(tools, key=lambda t: t.get("name", ""))))[:16]
         ident["tool_count"] = len(tools)
+        if probe is not None:  # ключ — только у навигаторов с пробой: прочим отпечаток прежний
+            ident["probe"] = probe
     return ident
+
+
+def _dig(data, path: str):
+    for part in path.split("."):
+        if not isinstance(data, dict) or part not in data:
+            raise KeyError(path)
+        data = data[part]
+    return data
+
+
+def probe_identity(client, spec: dict) -> dict:
+    """Проба навигатора для отпечатка (НАШЕ, 03.12.2026): то, чего не видно в tools/list.
+
+    Пример — справка платформы gyrfalcon: набор инструментов с ней и без неё одинаков, а ответы
+    assist_bsl — нет. Вызов и поля описаны в navigators/<имя>.yaml (identity_probe), имён инструментов в
+    коде нет. fields — пути в JSON-ответе, их значения идут в отпечаток; expect — обязательные значения:
+    не совпало, ответ не JSON или поля нет — навигатор собран не так, как описан, и эксперимент не
+    стартует (ValueError), а не меряет урезанного испытуемого под прежним именем.
+    """
+    tool = spec["tool"]
+    text, is_error = client.call_tool(tool, dict(spec.get("arguments") or {}))
+    if is_error:
+        raise ValueError(f"проба навигатора {tool}: ошибка инструмента: {text[:300]}")
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as e:
+        raise ValueError(f"проба навигатора {tool}: ответ не JSON: {text[:200]}") from e
+    out: dict = {}
+    for path in [*(spec.get("fields") or []), *(spec.get("expect") or {})]:
+        try:
+            out[path] = _dig(data, path)
+        except KeyError:
+            raise ValueError(f"проба навигатора {tool}: в ответе нет поля {path}") from None
+    for path, want in (spec.get("expect") or {}).items():
+        if out[path] != want:
+            raise ValueError(
+                f"проба навигатора {tool}: {path} = {out[path]!r}, ожидалось {want!r}"
+                + (f" ({spec['hint']})" if spec.get("hint") else "")
+            )
+    return dict(sorted(out.items()))
 
 
 def subject_identity(
