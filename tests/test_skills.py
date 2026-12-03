@@ -193,3 +193,23 @@ def test_subject_identity_takes_materialized_skills():
     assert len({declared, resolved, fp({"commit": "a" * 40, "tree": "t2"})[0]}) == 3
     # без слоя скиллов — отпечаток как до этапа 7 (ключ None)
     assert fp(manifest=subj.Manifest(model=key))[1]["skills"] is None
+
+
+def test_name_clash_with_agent_own_skills_refuses(tmp_path):
+    layer = sk.Materialized(tmp_path, "a" * 40, ["db-create", "epf-build"], "t" * 16)
+    sk.check_name_clash("docicod", {"names": ["grill-me"]}, layer)  # без пересечения — молча
+    sk.check_name_clash("builtin", None, layer)  # своих скиллов нет вовсе
+    with pytest.raises(sk.SkillsError, match="epf-build"):
+        sk.check_name_clash("bismarck", {"names": ["cf-info", "epf-build"]}, layer)
+
+
+def test_own_skills_counts_what_model_sees():
+    own = sk.own_skills(
+        [{"name": "b", "description": "2"}, {"name": "a", "description": "1"}], ("description",)
+    )
+    assert own["count"] == 2 and own["names"] == ["a", "b"]
+    # порядок выдачи сервера отпечаток не меняет
+    again = sk.own_skills(
+        [{"name": "a", "description": "1"}, {"name": "b", "description": "2"}], ("description",)
+    )
+    assert again["hash"] == own["hash"]

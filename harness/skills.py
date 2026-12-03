@@ -206,6 +206,31 @@ def check_skills_delivery(edition_mode: str, agent_name: str) -> None:
         )
 
 
+def own_skills(items: list[dict], fields: tuple[str, ...]) -> dict:
+    """Свои скиллы агента — для отпечатка: имена, число и хэш по полям `fields` (решение 03.12.2026).
+
+    Свои скиллы — часть агента «как есть»; их набор меняет испытуемого так же, как версия сервера. Пути
+    в хэш не идут (они про раскладку, а не про то, что видит модель). Список — тот, что агент отдаёт
+    модели, а не содержимое диска: скилл с disable-model-invocation модель не видит и в счёт не идёт.
+    """
+    rows = sorted(
+        [str(it.get("name") or "")] + [str(it.get(f) or "") for f in fields] for it in items
+    )
+    digest = hashlib.sha256(json.dumps(rows, ensure_ascii=False).encode()).hexdigest()[:16]
+    return {"count": len(rows), "names": [r[0] for r in rows], "hash": digest}
+
+
+def check_name_clash(agent_name: str, own: dict | None, layer: Materialized) -> None:
+    """Скилл слоя с именем своего скилла агента — отказ до прогона: какой из двух увидит модель, решает
+    агент, и отпечаток соврал бы в любую сторону."""
+    clash = sorted(set((own or {}).get("names") or []) & set(layer.names))
+    if clash:
+        raise SkillsError(
+            f"агент {agent_name}: скиллы слоя совпадают по имени со своими скиллами агента: "
+            f"{', '.join(clash)} — подмена была бы тихой; сузьте слой (include) или смените агента"
+        )
+
+
 def materialize(spec: SkillsSpec, root: Path = SKILLS_ROOT) -> Materialized:
     """Дерево скиллов на коммите → work/skills/trees/<коммит>-<режим>-<отбор>/."""
     repo_dir = _clone(spec.repo, root)

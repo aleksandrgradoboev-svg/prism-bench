@@ -177,18 +177,46 @@ class BismarckAgent(AgentAdapter):
 
 
 def identity(cfg: dict) -> dict:
-    """Версия сервера для отпечатка (GET /api/health без входа). Не ответил — сбой стенда до прогона."""
-    from harness.navigators.registry import resolve_url
+    """Версия сервера (GET /api/health) и свои скиллы для отпечатка. Не ответил — сбой стенда до прогона.
 
-    url = resolve_url(cfg["url"]).rstrip("/") + "/api/health"
+    Скиллы — GET /api/admin/settings под входом стенда: локальный проект видит все скиллы сервера
+    (AllSkills), это и есть набор у модели. Сервер отдаёт имя, описание и путь — содержимого нет, поэтому
+    в хэш идут имя и описание; правка тела скилла без смены описания видна только по версии сервера.
+    """
+    from harness.navigators.registry import resolve_url
+    from harness.skills import own_skills
+
+    base = resolve_url(cfg["url"]).rstrip("/")
+    key_env = cfg.get("key_env", "PRISM_BISMARCK_KEY")
+    key = os.environ.get(key_env, "").strip()
+    if not key:
+        raise BismarckError(f"ключ входа не задан: переменная {key_env} пуста")
+    timeout = float(cfg.get("timeout_s", 60))
+    s = requests.Session()
+    s.trust_env = False
     try:
-        s = requests.Session()
-        s.trust_env = False
-        r = s.get(url, timeout=float(cfg.get("timeout_s", 60)))
+        r = s.get(base + "/api/health", timeout=timeout)
         r.raise_for_status()
-        return {"server": f"bismarck@{r.json().get('version', '?')}"}
-    except (requests.RequestException, ValueError) as e:
-        raise BismarckError(f"сервер Бисмарка не отвечает ({url}): {e}") from e
+        version = r.json().get("version", "?")
+        t = s.post(
+            base + "/api/login",
+            json={"login": cfg.get("login", "prism"), "key": key},
+            timeout=timeout,
+        )
+        t.raise_for_status()
+        st = s.get(
+            base + "/api/admin/settings",
+            headers={"Authorization": f"Bearer {t.json()['token']}"},
+            timeout=timeout,
+        )
+        st.raise_for_status()
+        st.encoding = "utf-8"
+        skills = st.json().get("skills") or []
+    except (requests.RequestException, ValueError, KeyError, AttributeError) as e:
+        raise BismarckError(f"сервер Бисмарка не отвечает ({base}): {e}") from e
+    finally:
+        s.close()
+    return {"server": f"bismarck@{version}", "skills": own_skills(skills, ("description",))}
 
 
 def _json(raw: str) -> dict:

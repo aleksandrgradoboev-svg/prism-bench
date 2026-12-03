@@ -671,9 +671,11 @@ class GenerationRunner:
         skills_ident = None
         self.skills = None
         if keys and manifest is not None and manifest.skills is not None:
-            from harness.skills import materialize
+            from harness.skills import check_name_clash, materialize
 
             self.skills = materialize(manifest.skills)
+            if self.agent_cfg:  # свои скиллы агента — в agent_ident; совпадение имени — отказ
+                check_name_clash(self.agent_cfg["name"], agent_ident.get("skills"), self.skills)
             skills_ident = self.skills.identity(manifest.skills)
             self._progress(
                 f"  ● скиллы: {len(self.skills.names)} · {self.skills.commit[:12]} · "

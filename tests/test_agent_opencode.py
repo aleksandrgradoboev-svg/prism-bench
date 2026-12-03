@@ -24,6 +24,20 @@ from harness.agents.opencode import OpencodeAgent, OpencodeError, identity
 
 CODE = "```bsl\nФункция Ф() Экспорт\nКонецФункции\n```"
 PLUGIN = "file:///C:/docicod/ext/docicod.docicod-vscode-2.1.44/plugin/plugin-loop-guard.js"
+OWN_SKILLS = [
+    {
+        "name": "grill-me",
+        "description": "Допрос",
+        "location": "C:\\ext\\grill-me\\SKILL.md",
+        "content": "тело",
+    },
+    {
+        "name": "customize-opencode",
+        "description": "Настройка",
+        "location": "<built-in>",
+        "content": "встроенный",
+    },
+]
 
 
 def _assistant(parts, error=None):
@@ -108,6 +122,8 @@ class Fake:
                     return self._send(200, {"healthy": True, "version": "1.19.4"})
                 if path == "/config":
                     return self._send(200, {"plugin": [PLUGIN]})
+                if path == "/skill":
+                    return self._send(200, OWN_SKILLS)
                 if path == "/session/status":
                     busy = fake.prompted and (fake.busy is None or fake.busy > 0)
                     if busy and fake.busy is not None:
@@ -283,10 +299,19 @@ def test_server_down_is_invalid():
 
 def test_identity_reports_opencode_and_product():
     f = Fake()
-    assert identity({"url": f.url}) == {
-        "server": "opencode@1.19.4",
-        "product": "docicod.docicod-vscode@2.1.44",
-    }
+    ident = identity({"url": f.url})
+    sk = ident.pop("skills")
+    assert ident == {"server": "opencode@1.19.4", "product": "docicod.docicod-vscode@2.1.44"}
+    assert sk["count"] == 2 and sk["names"] == ["customize-opencode", "grill-me"]
+    from harness.skills import own_skills
+
+    # содержимое скилла идёт в хэш (у opencode оно есть), путь — нет
+    assert (
+        own_skills([dict(s, location="X") for s in OWN_SKILLS], ("description", "content"))["hash"]
+        == sk["hash"]
+    )
+    edited = [dict(OWN_SKILLS[0], content="правка"), OWN_SKILLS[1]]
+    assert own_skills(edited, ("description", "content"))["hash"] != sk["hash"]
     with pytest.raises(OpencodeError, match="не отвечает"):
         identity({"url": "http://127.0.0.1:9", "timeout_s": 2})
 

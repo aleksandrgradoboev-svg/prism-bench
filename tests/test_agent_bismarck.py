@@ -23,6 +23,10 @@ from harness.agents.bismarck import BismarckAgent, BismarckError, identity
 
 CODE = "```bsl\nФункция Ф() Экспорт\nКонецФункции\n```"
 KEY = "ключ-стенда-0123456789"
+SKILLS = [
+    {"path": "C:/run/skills/epf-init", "name": "epf-init", "description": "Создать обработку"},
+    {"path": "C:/run/skills/cf-info", "name": "cf-info", "description": "Анализ конфигурации"},
+]
 
 
 class Fake:
@@ -52,6 +56,10 @@ class Fake:
                 fake.calls.append(("GET", self.path, None))
                 if self.path == "/api/health":
                     return self._send(200, {"status": "ok", "version": "v0.1.26"})
+                if self.path == "/api/admin/settings":
+                    if self.headers.get("Authorization") != "Bearer t1":
+                        return self._send(401, {"error": "нет входа"})
+                    return self._send(200, {"skills": SKILLS})
                 if self.path == "/api/projects/navigators":
                     return self._send(
                         200, [{"name": "gyrfalcon", "url": "http://navigator:8788/mcp"}]
@@ -213,11 +221,34 @@ def test_missing_key_is_invalid(monkeypatch):
     assert out.invalid and "PRISM_BISMARCK_KEY" in out.error
 
 
-def test_identity_reports_server_version():
+def test_identity_reports_server_version_and_own_skills(key):
     f = Fake(DONE)
-    assert identity({"url": f.url}) == {"server": "bismarck@v0.1.26"}
+    ident = identity({"url": f.url})
+    assert ident["server"] == "bismarck@v0.1.26"
+    sk = ident["skills"]
+    assert sk["count"] == 2 and sk["names"] == ["cf-info", "epf-init"] and len(sk["hash"]) == 16
+    # путь в хэш не идёт: та же раскладка в другом каталоге — тот же испытуемый
+    moved = [dict(s, path="D:/elsewhere/" + s["name"]) for s in SKILLS]
+    from harness.skills import own_skills
+
+    assert own_skills(moved, ("description",))["hash"] == sk["hash"]
+    # а описание — идёт
+    changed = [dict(SKILLS[0], description="другое"), SKILLS[1]]
+    assert own_skills(changed, ("description",))["hash"] != sk["hash"]
     with pytest.raises(BismarckError, match="не отвечает"):
         identity({"url": "http://127.0.0.1:9", "timeout_s": 2})
+
+
+def test_identity_needs_key(monkeypatch):
+    monkeypatch.delenv("PRISM_BISMARCK_KEY", raising=False)
+    with pytest.raises(BismarckError, match="PRISM_BISMARCK_KEY"):
+        identity({"url": "http://127.0.0.1:9"})
+
+
+def test_identity_refused_login_fails(key):
+    f = Fake(DONE, login_ok=False)
+    with pytest.raises(BismarckError, match="401"):
+        identity({"url": f.url})
 
 
 def test_registry_knows_bismarck():

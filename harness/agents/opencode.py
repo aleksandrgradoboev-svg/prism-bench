@@ -269,7 +269,8 @@ class OpencodeAgent(AgentAdapter):
 
 def identity(cfg: dict) -> dict:
     """Версии для отпечатка: opencode (GET /global/health) и продукт — по каталогу плагинов в конфиге
-    сервера (`…/<издатель>.<имя>-<версия>/plugin/…`). Не ответил — сбой стенда до прогона."""
+    сервера (`…/<издатель>.<имя>-<версия>/plugin/…`), плюс свои скиллы (GET /skill: имя, описание,
+    содержимое). Не ответил — сбой стенда до прогона."""
     from harness.navigators.registry import resolve_url
 
     base = resolve_url(cfg["url"]).rstrip("/")
@@ -284,12 +285,22 @@ def identity(cfg: dict) -> dict:
         c.encoding = "utf-8"
         plugins = (c.json() or {}).get("plugin") or []
         version = (h.json() or {}).get("version", "?")
+        k = s.get(base + "/skill", timeout=timeout)
+        k.raise_for_status()
+        k.encoding = "utf-8"
+        skills = k.json() or []
+        if not isinstance(skills, list):
+            raise ValueError(f"GET /skill: ожидался список, пришло {type(skills).__name__}")
     except (requests.RequestException, ValueError, AttributeError) as e:
         raise OpencodeError(f"сервер opencode не отвечает ({base}): {e}") from e
-    ident = {"server": f"opencode@{version}"}
+    from harness.skills import own_skills
+
+    ident: dict = {"server": f"opencode@{version}"}
     product = _product_from_plugins(plugins)
     if product:
         ident["product"] = product
+    # свои скиллы продукта (DoC&coD — из расширения, плюс встроенные opencode); location — путь, не в хэш
+    ident["skills"] = own_skills(skills, ("description", "content"))
     return ident
 
 
