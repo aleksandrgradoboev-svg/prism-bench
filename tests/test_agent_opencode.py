@@ -87,8 +87,23 @@ OK_MESSAGES = [
 class Fake:
     """Поддельный opencode. busy — сколько опросов статуса сессия занята (None — всегда)."""
 
-    def __init__(self, messages=OK_MESSAGES, busy=2, ask=False, v2=True, shell_ok=True, sees=None):
+    def __init__(
+        self,
+        messages=OK_MESSAGES,
+        busy=2,
+        ask=False,
+        v2=True,
+        shell_ok=True,
+        sees=None,
+        mcp="connected",
+        heal=True,
+        mcp_after=None,
+    ):
         self.messages, self.busy, self.ask = messages, busy, ask
+        # навигатор агента в каталоге хода: статус до вопроса; heal — переподключение помогает;
+        # mcp_after — статус после вопроса (навигатор отвалился посреди хода)
+        self.mcp, self.heal, self.mcp_after = mcp, heal, mcp_after
+        self.connects = 0
         self.v2, self.shell_ok = v2, shell_ok
         self.calls: list[tuple[str, str, dict, dict | None]] = []
         self.prompted = False
@@ -129,6 +144,9 @@ class Fake:
                 if path == "/skill":
                     extra = [{"name": n, "description": "", "content": ""} for n in fake.delivered]
                     return self._send(200, OWN_SKILLS + (extra if q.get("directory") else []))
+                if path == "/mcp":
+                    st = fake.mcp_after if fake.prompted and fake.mcp_after else fake.mcp
+                    return self._send(200, {"gyrfalcon": {"status": st}} if st else {})
                 if path == "/session/status":
                     busy = fake.prompted and (fake.busy is None or fake.busy > 0)
                     if busy and fake.busy is not None:
@@ -177,6 +195,11 @@ class Fake:
                     output = "prism-shell-ok\n" if fake.shell_ok else "New-Item: Access is denied."
                     state = {"status": "completed", "output": output}
                     return self._send(200, {"parts": [{"type": "tool", "state": state}]})
+                if path == "/mcp/gyrfalcon/connect":
+                    fake.connects += 1
+                    if fake.heal:
+                        fake.mcp = "connected"
+                    return self._send(200, True)
                 if path == "/session/ses1/prompt_async":
                     fake.prompted = True
                     return self._send(204)
@@ -401,3 +424,56 @@ def test_no_layer_no_copy():
     f = Fake()
     run_agent(OpencodeAgent(), _setup(f.url), TASK, AgentBudget(wall_s=30))
     assert "Copy-Item" not in f.shell[0] and not [c for c in f.calls if c[1] == "/skill"]
+
+
+# ── навигатор агента (MCP продукта) в каталоге хода ─────────────────────────
+
+
+def test_mcp_checked_before_prompt():
+    f = Fake()
+    out = run_agent(OpencodeAgent(), _setup(f.url), TASK, AgentBudget(wall_s=30))
+    assert not out.invalid, out.error
+    mcp_at = next(i for i, c in enumerate(f.calls) if c[1] == "/mcp")
+    asked_at = next(i for i, c in enumerate(f.calls) if c[1] == "/session/ses1/prompt_async")
+    assert mcp_at < asked_at and f.calls[mcp_at][2]["directory"].startswith("C:\\run\\ws\\B12-")
+    assert f.connects == 0
+
+
+def test_mcp_failed_is_reconnected():
+    """Прогон 03.12.2026: gyrfalcon «failed» в свежем каталоге под нагрузкой — переподключаем."""
+    f = Fake(mcp="failed")
+    out = run_agent(OpencodeAgent(), _setup(f.url), TASK, AgentBudget(wall_s=30))
+    assert not out.invalid, out.error
+    assert f.connects == 1 and f.prompted
+
+
+def test_mcp_never_connects_is_invalid_without_prompt():
+    f = Fake(mcp="failed", heal=False)
+    setup = _setup(f.url)
+    setup.config["mcp_wait_s"] = 0.2
+    out = run_agent(OpencodeAgent(), setup, TASK, AgentBudget(wall_s=30))
+    assert out.invalid and "навигатор агента не подключён: gyrfalcon=failed" in out.error
+    assert not f.prompted and f.connects >= 1
+    assert any("Remove-Item -Recurse" in c for c in f.shell)  # каталог хода убран
+
+
+def test_no_mcp_servers_is_invalid():
+    f = Fake(mcp="")
+    setup = _setup(f.url)
+    setup.config["mcp_wait_s"] = 0
+    out = run_agent(OpencodeAgent(), setup, TASK, AgentBudget(wall_s=30))
+    assert out.invalid and "нет серверов" in out.error and not f.prompted
+
+
+def test_mcp_dropped_during_run_is_invalid():
+    """Навигатор отвалился посреди хода — модель доделывала без него: ход не годен."""
+    f = Fake(mcp_after="failed")
+    out = run_agent(OpencodeAgent(), _setup(f.url), TASK, AgentBudget(wall_s=30))
+    assert out.invalid and "отключился во время хода" in out.error
+    assert out.answer == CODE  # ответ сохранён для разбора, в баллы не идёт
+
+
+def test_mcp_not_checked_without_navigator():
+    f = Fake(mcp="failed", heal=False)
+    out = run_agent(OpencodeAgent(), _setup(f.url, tools=False), TASK, AgentBudget(wall_s=30))
+    assert not out.invalid and not [c for c in f.calls if c[1] == "/mcp"]

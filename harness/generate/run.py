@@ -210,6 +210,7 @@ class GenerationRunner:
         pending = [(t, k) for (t, k) in pairs if (t.id, k) not in done]
         if write:
             parts_dir.mkdir(parents=True, exist_ok=True)
+        failures: list[dict] = []  # пары без годного хода — в эксперимент поимённо (stand_failures)
 
         def work(task: Task, key: str) -> tuple[tuple[str, str], TaskResult | None]:
             if meter.exceeded():  # кап исчерпан → новые пары не запускаем
@@ -228,6 +229,7 @@ class GenerationRunner:
                 else:
                     tr = self._run_pair(task, key, self.models[key], category, edition.context)
             except Exception as e:  # noqa: BLE001 — пара упала жёстко: не роняем прогон
+                failures.append({"task_id": task.id, "model": key, "error": str(e)})
                 self._progress(
                     f"  ● {task.name} · {self.models[key].name}: {e} — resume повторит",
                     style="red",
@@ -239,6 +241,7 @@ class GenerationRunner:
             meter.add(tr.total_cost)
             if not any(r.success for r in tr.runs):  # ни один прогон не удался (сеть/доступ) →
                 err = tr.runs[0].error if tr.runs else "нет прогонов"  # как исключение: не пишем,
+                failures.append({"task_id": task.id, "model": key, "error": str(err)})
                 self._progress(
                     f"  ● {task.name} · {self.models[key].name}: генерация не удалась ({err})",
                     style="yellow",
@@ -286,6 +289,8 @@ class GenerationRunner:
 
         # сборка в исходном (детерминированном) порядке пар
         exp.task_results = [results[(t.id, k)] for (t, k) in pairs if (t.id, k) in results]
+        order = {(t.id, k): i for i, (t, k) in enumerate(pairs)}
+        exp.stand_failures = sorted(failures, key=lambda f: order[(f["task_id"], f["model"])])
         exp.calculate_totals()
         if write:
             self._save(exp)

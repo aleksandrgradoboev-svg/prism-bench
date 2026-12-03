@@ -319,6 +319,9 @@ def test_runner_agent_invalid_pair_not_kept():
         "B", model_keys=["m"], task_ids=["B1"], edition_name="agent", write=False
     )
     assert exp.task_results == []  # ни одного валидного хода — пара не пишется, resume повторит
+    # …но след в эксперименте остаётся: какая пара и почему
+    assert [(f["task_id"], f["model"]) for f in exp.stand_failures] == [("B1", "m")]
+    assert "401" in exp.stand_failures[0]["error"]
 
 
 def test_runner_agent_rejects_model_without_tools():
