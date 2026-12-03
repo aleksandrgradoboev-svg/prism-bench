@@ -206,6 +206,53 @@ def check_skills_delivery(edition_mode: str, agent_name: str) -> None:
         )
 
 
+def frontmatter(text: str) -> dict:
+    """Шапка SKILL.md (YAML между `---`); нет шапки или она не разбирается — пусто."""
+    import yaml
+
+    lines = text.lstrip("﻿").splitlines()
+    if not lines or lines[0].strip() != "---":
+        return {}
+    end = next((i for i, s in enumerate(lines[1:], 1) if s.strip() == "---"), None)
+    if end is None:
+        return {}
+    try:
+        data = yaml.safe_load("\n".join(lines[1:end]))
+    except yaml.YAMLError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def catalog(layer: Materialized) -> list[dict]:
+    """Скиллы слоя для модели: имя, описание и флаг disable-model-invocation (по шапке SKILL.md)."""
+    out = []
+    for name in layer.names:
+        fm = frontmatter(
+            (layer.dir / name / "SKILL.md").read_text(encoding="utf-8", errors="replace")
+        )
+        out.append(
+            {
+                "name": name,
+                "description": " ".join(str(fm.get("description") or "").split()),
+                "hidden": fm.get("disable-model-invocation") is True,
+            }
+        )
+    return out
+
+
+def read_skill_file(layer: Materialized, name: str, file: str = "SKILL.md") -> str:
+    """Текст файла скилла (по умолчанию SKILL.md) — только внутри каталога скилла; иначе ValueError."""
+    if name not in layer.names:
+        raise ValueError(f"скилла {name!r} нет")
+    rel = PurePosixPath((file or "SKILL.md").replace("\\", "/"))
+    if rel.is_absolute() or ".." in rel.parts or not rel.parts:
+        raise ValueError(f"путь {file!r} вне каталога скилла")
+    path = layer.dir / name / Path(*rel.parts)
+    if not path.is_file():
+        raise ValueError(f"в скилле {name} нет файла {rel}")
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
 def own_skills(items: list[dict], fields: tuple[str, ...]) -> dict:
     """Свои скиллы агента — для отпечатка: имена, число и хэш по полям `fields` (решение 03.12.2026).
 

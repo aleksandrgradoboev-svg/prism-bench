@@ -343,3 +343,75 @@ def test_core_fingerprint_unchanged_without_agent():
     m = subj.Manifest(model="m")
     ident = subj.subject_identity(m, _MODELS["m"], _PARAMS, {"name": "spec"}, {})
     assert ident["agent"] is None  # у прежних испытуемых отпечаток не сдвинулся
+
+
+# ── скиллы во встроенном цикле (этап 7б, «без оболочки») ────────────────────
+
+
+def _layer(tmp_path):
+    from harness.skills import Materialized
+
+    for name, head in (
+        ("epf-build", "description: Собрать обработку\n  из исходников"),
+        ("db-load-dt", "description: Загрузить DT\ndisable-model-invocation: true"),
+    ):
+        d = tmp_path / name
+        (d / "scripts").mkdir(parents=True)
+        (d / "SKILL.md").write_text(
+            f"---\nname: {name}\n{head}\n---\nТело {name}", encoding="utf-8"
+        )
+        (d / "scripts" / "run.ps1").write_text("Write-Host 1", encoding="utf-8")
+    (tmp_path / "секрет.txt").write_text("вне скилла", encoding="utf-8")
+    return Materialized(tmp_path, "a" * 40, ["db-load-dt", "epf-build"], "t" * 16)
+
+
+def test_builtin_skills_in_prompt_and_tool(tmp_path):
+    calls = [
+        _tc("1", "skill", name="epf-build"),
+        _tc("2", "skill", name="epf-build", file="scripts/run.ps1"),
+        _tc("3", "skill", name="epf-build", file="../секрет.txt"),
+        _tc("4", "skill", name="db-load-dt"),
+    ]
+    chat = Script([_res(tool_calls=calls), _res(content=CODE)])
+    setup = _setup(chat, FakeProvider())
+    setup.skills = _layer(tmp_path)
+    out = run_agent(BuiltinLoopAgent(), setup, TASK, AgentBudget())
+    assert out.answer == CODE and not out.invalid
+    system = chat.calls[0]["messages"][0].content
+    assert system.startswith("Система") and "- epf-build: Собрать обработку из исходников" in system
+    assert "db-load-dt" not in system  # disable-model-invocation — модель его не видит
+    names = [t["function"]["name"] for t in chat.calls[0]["tools"]]
+    assert names == ["object", "skill"]
+    replies = [m.content for m in chat.calls[1]["messages"] if m.role == "tool"]
+    assert "Тело epf-build" in replies[0]
+    assert replies[1] == "Write-Host 1"  # текст файла — да, исполнения — нет
+    assert replies[2].startswith("ошибка") and "вне каталога" in replies[2]
+    assert replies[3].startswith("ошибка") and "нет в списке" in replies[3]
+    # вызовы skill — в журнале и в бюджете, как любые
+    assert out.tool_calls == 4 and out.journal[0] == ["skill", {"name": "epf-build"}]
+
+
+def test_builtin_skills_without_navigator(tmp_path):
+    chat = Script([_res(tool_calls=[_tc("1", "skill", name="epf-build")]), _res(content=CODE)])
+    setup = _setup(chat)
+    setup.skills = _layer(tmp_path)
+    out = run_agent(BuiltinLoopAgent(), setup, TASK, AgentBudget())
+    assert not out.invalid and [t["function"]["name"] for t in chat.calls[0]["tools"]] == ["skill"]
+
+
+def test_builtin_without_skills_has_no_skill_tool():
+    chat = Script([_res(content=CODE)])
+    run_agent(BuiltinLoopAgent(), _setup(chat, FakeProvider()), TASK, AgentBudget())
+    assert [t["function"]["name"] for t in chat.calls[0]["tools"]] == ["object"]
+    assert chat.calls[0]["messages"][0].content == "Система"
+
+
+def test_builtin_skill_tool_name_clash_is_invalid(tmp_path):
+    class Clash(FakeProvider):
+        def tools(self):
+            return [{"type": "function", "function": {"name": "skill", "parameters": {}}}]
+
+    setup = _setup(Script([]), Clash())
+    setup.skills = _layer(tmp_path)
+    out = run_agent(BuiltinLoopAgent(), setup, TASK, AgentBudget())
+    assert out.invalid and "skill" in out.error

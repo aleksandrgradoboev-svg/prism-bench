@@ -167,9 +167,8 @@ def test_safe_repo_drops_credentials():
 def test_skills_need_agent_edition_and_declared_delivery():
     with pytest.raises(sk.SkillsError, match="только изданию agent"):
         sk.check_skills_delivery("single-shot", "builtin")
-    # встроенный цикл доставку скиллов пока не описывает — прогон со скиллами не стартует
-    with pytest.raises(sk.SkillsError, match="доставка скиллов не описана"):
-        sk.check_skills_delivery("agent", "builtin")
+    # встроенный цикл доставляет (промпт + инструмент skill, этап 7б)
+    sk.check_skills_delivery("agent", "builtin")
     # Бисмарк слой не принимает (копия набора уже в связке), DoC&coD — принимает (этап 7б)
     with pytest.raises(sk.SkillsError, match="доставка скиллов не описана"):
         sk.check_skills_delivery("agent", "bismarck")
