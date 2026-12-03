@@ -10,7 +10,9 @@ opencode держит экземпляр на каталог (параметр d
             каталог экземпляра не создаёт), сессия в нём (POST /session), вопрос в рамке промпта категории асинхронно
             (POST /session/{id}/prompt_async) агенту-режиму реестра (у DoC&coD — `code`, режим по умолчанию)
             с моделью манифеста; навигатор продукт берёт из своего конфига, ПРОЕКТ задачи называется в тексте
-            (project_hint) — так пользователь и называет DoC&coD проект в работе
+            (project_hint) — так пользователь и называет DoC&coD проект в работе; слой скиллов манифеста
+            (этап 7б) копируется в `<ход>/.docicod/skills` той же командой оболочки, и до вопроса GET /skill
+            каталога хода подтверждает, что модель видит каждый скилл слоя
   interact  запросы разрешений — «once» (агент работает в своём контейнере); вопросы агента — ответ политики
             реестра текстом, не отказом (отказ останавливает ход)
   wait      опрос состояния до простоя; вышло время — abort, ход оценивается как есть (budget:wall)
@@ -104,8 +106,10 @@ class OpencodeAgent(AgentAdapter):
         # средствами сервера: служебная сессия в корне и команда оболочки без модели (shell сервера — pwsh)
         self._root_shell(
             f"New-Item -ItemType Directory -Force '{name}' -ErrorAction Stop | Out-Null"
+            + self._skills_copy(name)
         )
         self.directory = f"{self.ws_root}\\{name}"
+        self._check_skills_seen()
         self.sid = self._call("POST", "/session", {"title": f"prism {task.id}"})["id"]
         text = f"{task.system}\n\n---\n\n{task.prompt}" if task.system else task.prompt
         if self.hint and self.setup.tools is not None:  # B/T: навигатор стенда, проект = id задачи
@@ -208,6 +212,43 @@ class OpencodeAgent(AgentAdapter):
                 self._root_shell(f"Remove-Item -Recurse -Force '{name}' -ErrorAction Stop")
             finally:
                 self.http.close()
+
+    # ── этап 7б: слой скиллов манифеста ─────────────────────────────────────
+    def _skills_copy(self, name: str) -> str:
+        """Продолжение команды создания каталога хода: копия дерева слоя в `<ход>\\<target>`.
+
+        Дерево смонтировано в сервис только на чтение (source_root); метка раскладки харнесса
+        (.prism-skills.json) скиллом не является и удаляется из копии.
+        """
+        layer = self.setup.skills
+        if layer is None:
+            return ""
+        conf = self.setup.config.get("skills") or {}
+        if not conf.get("source_root") or not conf.get("target"):
+            raise OpencodeError(
+                "доставка скиллов: в agents/<имя>.yaml нужны skills.source_root и target"
+            )
+        src = f"{conf['source_root'].rstrip(chr(92) + '/')}\\{layer.dir.name}"
+        dst = f"{name}\\{conf['target'].strip(chr(92) + '/')}"
+        parent = dst.rsplit("\\", 1)[0]
+        return (
+            f"; New-Item -ItemType Directory -Force '{parent}' -ErrorAction Stop | Out-Null"
+            f"; Copy-Item -Recurse '{src}' '{dst}' -ErrorAction Stop"
+            f"; Remove-Item -Force '{dst}\\.prism-skills.json' -ErrorAction SilentlyContinue"
+        )
+
+    def _check_skills_seen(self) -> None:
+        """Каждый скилл слоя виден модели в каталоге хода (GET /skill) — иначе отпечаток соврал бы."""
+        layer = self.setup.skills
+        if layer is None:
+            return
+        seen = {s.get("name") for s in (self._call("GET", "/skill") or []) if isinstance(s, dict)}
+        missing = sorted(set(layer.names) - seen)
+        if missing:
+            raise OpencodeError(
+                f"доставка скиллов: сервер не видит {len(missing)} из {len(layer.names)} "
+                f"({', '.join(missing[:5])}{'…' if len(missing) > 5 else ''})"
+            )
 
     def _root_shell(self, command: str) -> None:
         """Команда оболочки сервера в корне рабочих каталогов — служебной сессией, без обращения к модели.

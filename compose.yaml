@@ -190,6 +190,13 @@ services:
         source: ./certs
         target: C:\certs
         read_only: true
+      # Этап 7б: слои скиллов, разложенные харнессом (work/skills/trees/<дерево>) — только чтение; адаптер
+      # копирует нужное дерево в каталог хода (<ход>\.docicod\skills), где opencode его и находит.
+      # Каталог должен существовать до старта сервиса: mkdir work\skills\trees
+      - type: bind
+        source: ./work/skills/trees
+        target: C:\prism-skills
+        read_only: true
 
   navigator-index:
     image: prism-navigator-gyrfalcon:0.1.27

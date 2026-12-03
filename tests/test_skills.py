@@ -170,6 +170,10 @@ def test_skills_need_agent_edition_and_declared_delivery():
     # встроенный цикл доставку скиллов пока не описывает — прогон со скиллами не стартует
     with pytest.raises(sk.SkillsError, match="доставка скиллов не описана"):
         sk.check_skills_delivery("agent", "builtin")
+    # Бисмарк слой не принимает (копия набора уже в связке), DoC&coD — принимает (этап 7б)
+    with pytest.raises(sk.SkillsError, match="доставка скиллов не описана"):
+        sk.check_skills_delivery("agent", "bismarck")
+    sk.check_skills_delivery("agent", "docicod")
 
 
 def test_subject_identity_takes_materialized_skills():

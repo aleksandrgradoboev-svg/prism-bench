@@ -4,7 +4,7 @@
 # glm53flash-gyrfalcon-docicod-shirokov-desc. Гипотеза о скиллах Широкова меряется на агентах без своих 1С-скиллов
 # (решение 03.12.2026): у Бисмарка их доработанная копия уже в связке продукта, «без скиллов» у него не бывает.
 # Раскладка и отпечаток — `prism skills --subject subjects/glm53flash-gyrfalcon-docicod-shirokov.yaml`.
-# Прогон откажет, пока доставка скиллов DoC&coD не описана в agents/docicod.yaml (поле skills).
+# Доставка — agents/docicod.yaml (поле skills): копия дерева в каталог хода, сверка GET /skill до вопроса.
 model: glm53_flash_litellm
 navigator: gyrfalcon
 edition: agent

@@ -555,6 +555,7 @@ class GenerationRunner:
                     model_entry=entry,
                     tools=provider,
                     navigator=nav if provider is not None else None,
+                    skills=self.skills,
                 )
                 atask = AgentTask(
                     id=task.id,
