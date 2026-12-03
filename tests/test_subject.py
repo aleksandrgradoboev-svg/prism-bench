@@ -65,6 +65,60 @@ def test_navigator_layer_changes_fingerprint():
     assert fp(BASE, NAV_GYR) != fp(BASE, {**NAV_GYR, "server": "gyrfalcon@0.1.27"})
 
 
+class FakeClient:
+    def __init__(self, text: str, is_error: bool = False):
+        self.text, self.is_error, self.calls = text, is_error, []
+
+    def call_tool(self, name, arguments):
+        self.calls.append((name, arguments))
+        return self.text, self.is_error
+
+
+PROBE = {
+    "tool": "assist_bsl",
+    "arguments": {"project": "B12", "task": "x"},
+    "fields": ["platform_api.source_bytes"],
+    "expect": {"platform_api.available": True},
+    "hint": "пересобрать",
+}
+HELP_ON = '{"platform_api": {"available": true, "source_bytes": 42829930}}'
+
+
+def test_probe_takes_fields_from_registry():
+    c = FakeClient(HELP_ON)
+    got = subj.probe_identity(c, PROBE)
+    assert got == {"platform_api.available": True, "platform_api.source_bytes": 42829930}
+    assert c.calls == [("assist_bsl", {"project": "B12", "task": "x"})]
+
+
+@pytest.mark.parametrize(
+    "text,is_error,needle",
+    [
+        ('{"platform_api": {"available": false, "source_bytes": 0}}', False, "пересобрать"),
+        ('{"platform_api": {"available": true}}', False, "source_bytes"),
+        ("не JSON", False, "не JSON"),
+        (HELP_ON, True, "ошибка инструмента"),
+    ],
+)
+def test_probe_refuses_navigator_without_declared_capability(text, is_error, needle):
+    """Справки нет — эксперимент не стартует, а не меряет урезанный навигатор под прежним именем."""
+    with pytest.raises(ValueError, match=needle):
+        subj.probe_identity(FakeClient(text, is_error), PROBE)
+
+
+def test_probe_result_changes_fingerprint():
+    a = {**NAV_GYR, "probe": {"platform_api.source_bytes": 42829930}}
+    b = {**NAV_GYR, "probe": {"platform_api.source_bytes": 40000000}}  # другая версия платформы
+    assert len({fp(BASE, NAV_GYR), fp(BASE, a), fp(BASE, b)}) == 3
+
+
+def test_gyrfalcon_registry_requires_platform_help():
+    from harness.navigators.registry import load
+
+    probe = load("gyrfalcon")["identity_probe"]
+    assert probe["expect"] == {"platform_api.available": True}
+
+
 def test_model_params_and_prompts_change_fingerprint():
     params = {
         **GEN.params,

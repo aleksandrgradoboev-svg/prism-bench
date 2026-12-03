@@ -105,6 +105,9 @@ services:
     build:
       context: .
       dockerfile: docker/navigator-gyrfalcon.Dockerfile
+      args:
+        # справка платформы (shcntx_ru.hbk) — из того же образа учебной платформы, что у harness-onec
+        ONEC_IMAGE: ${PRISM_ONEC_IMAGE:-prism-onec-training:8.5.4.2072}
     image: prism-navigator-gyrfalcon:0.1.27
     isolation: ${PRISM_ISOLATION:-hyperv}
     hostname: navigator

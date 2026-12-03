@@ -6,6 +6,8 @@
     url: env:PRISM_NAVIGATOR_URL|http://navigator:8788/mcp   # mcp: env-переменная|умолчание
     bind: {project: "{task}"}                                # mcp: аргументы, подставляемые провайдером
     timeout_s: 60
+    identity_probe: {tool, arguments, fields, expect, hint}  # mcp, необязательно: проба для отпечатка
+                                                             # (harness/subject.py, probe_identity)
 Подстановки в bind: {task} — id задачи (= имя проекта индекса, см. sources.project_name).
 """
 
