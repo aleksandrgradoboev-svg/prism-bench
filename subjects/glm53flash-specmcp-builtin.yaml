@@ -1,0 +1,11 @@
+# Испытуемый «glm53flash-specmcp-builtin»: встроенный цикл на glm53_flash_litellm с навигатором-заглушкой
+# spec-mcp (этап 8б). Сравнивать с glm53flash-gyrfalcon-builtin — та же модель и тот же агент, отличается только
+# навигатор. Заглушка знает о конфигурации ровно спек задачи — контроль «навигатор без кода и справки».
+# Запуск: docker compose up -d navigator-spec
+#         prism generate --category B --subject subjects/glm53flash-specmcp-builtin.yaml
+model: glm53_flash_litellm
+navigator: spec-mcp
+edition: agent
+agent: builtin
+skills: null
+rules: null
