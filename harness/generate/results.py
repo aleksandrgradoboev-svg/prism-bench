@@ -130,6 +130,10 @@ class ExperimentResult(BaseModel):
     # и стенд (коммит харнесса), который в отпечаток испытуемого сознательно не входит.
     subjects: dict = Field(default_factory=dict)
     stand: dict = Field(default_factory=dict)
+    # НАШЕ (этап 7б): пары ЭТОГО запуска без единого годного хода — сбой стенда или падение пары,
+    # {task_id, model, error}. В task_results и в баллы не идут (resume их повторит), но след остаётся:
+    # иначе рука из 29 задач с 18 сбоями выглядит как рука из 11 задач.
+    stand_failures: list[dict] = Field(default_factory=list)
 
     def calculate_totals(self) -> None:
         self.total_tokens = sum(t.total_tokens for t in self.task_results)

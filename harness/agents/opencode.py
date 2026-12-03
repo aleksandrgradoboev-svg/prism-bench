@@ -12,12 +12,15 @@ opencode держит экземпляр на каталог (параметр d
             с моделью манифеста; навигатор продукт берёт из своего конфига, ПРОЕКТ задачи называется в тексте
             (project_hint) — так пользователь и называет DoC&coD проект в работе; слой скиллов манифеста
             (этап 7б) копируется в `<ход>/.docicod/skills` той же командой оболочки, и до вопроса GET /skill
-            каталога хода подтверждает, что модель видит каждый скилл слоя
+            каталога хода подтверждает, что модель видит каждый скилл слоя; в задачах с навигатором (B/T)
+            GET /mcp каталога хода обязан показать навигатор продукта подключённым — упавший
+            переподключается (POST /mcp/{имя}/connect), не поднялся за mcp_wait_s — сбой стенда
   interact  запросы разрешений — «once» (агент работает в своём контейнере); вопросы агента — ответ политики
             реестра текстом, не отказом (отказ останавливает ход)
   wait      опрос состояния до простоя; вышло время — abort, ход оценивается как есть (budget:wall)
   collect   последняя реплика ассистента (текст без служебных частей); токены и шаги — по step-finish;
-            вызовы инструментов с аргументами — в журнал; ошибка провайдера в ответе — сбой стенда (invalid)
+            вызовы инструментов с аргументами — в журнал; ошибка провайдера в ответе — сбой стенда (invalid);
+            навигатор продукта к концу хода отключён — тоже invalid (модель доделывала без него)
   teardown  удалить сессию, погасить экземпляр каталога и удалить каталог (сбой здесь итог не меняет)
 
 Бюджет со стороны призмы — только время: вызовы инструментов и шаги ограничивает сам продукт (у DoC&coD —
@@ -38,6 +41,10 @@ POLL_S = 2.0
 START_GRACE_S = (
     60.0  # сколько ждать, пока ход хотя бы начнётся (сервер не взял вопрос — сбой стенда)
 )
+SETUP_TIMEOUT_S = 180.0
+MCP_WAIT_S = 60.0  # сколько добиваться подключения навигатора агента в каталоге хода
+MCP_OK = "connected"
+MCP_SKIP = ("disabled",)  # выключен в конфиге продукта — не наш навигатор, не ждём
 ABORTED = "MessageAbortedError"
 SHELL_OK = "prism-shell-ok"
 
@@ -61,6 +68,10 @@ class OpencodeAgent(AgentAdapter):
         self.ws_root = cfg.get("workspace_root", "C:\\run\\ws").rstrip("\\/")
         self.hint = cfg.get("project_hint", "")
         self.timeout = float(cfg.get("timeout_s", 60))
+        # подготовка хода (оболочка сервера, GET /skill, MCP) на свежем экземпляре под нагрузкой бывает
+        # дольше минуты (прогон 03.12.2026: 18 сбоев «GET … timeout» при четырёх ходах сразу)
+        self.setup_timeout = float(cfg.get("setup_timeout_s", SETUP_TIMEOUT_S))
+        self.mcp_wait_s = float(cfg.get("mcp_wait_s", MCP_WAIT_S))
         self.poll_s = float(cfg.get("poll_s", POLL_S))
         self.start_grace_s = float(cfg.get("start_grace_s", START_GRACE_S))
         self.http = requests.Session()
@@ -79,6 +90,7 @@ class OpencodeAgent(AgentAdapter):
         params: dict | None = None,
         ok=(200, 204),
         directory: str | None = None,
+        timeout: float | None = None,
     ):
         # API v2 (/api/…) адресует каталог параметром location[directory], прежний — directory
         d = self.directory if directory is None else directory
@@ -86,7 +98,7 @@ class OpencodeAgent(AgentAdapter):
         q.update(params or {})
         try:
             r = self.http.request(
-                method, self.base + path, json=body, params=q, timeout=self.timeout
+                method, self.base + path, json=body, params=q, timeout=timeout or self.timeout
             )
         except requests.RequestException as e:
             raise OpencodeError(f"{method} {path}: {e}") from e
@@ -110,7 +122,11 @@ class OpencodeAgent(AgentAdapter):
         )
         self.directory = f"{self.ws_root}\\{name}"
         self._check_skills_seen()
-        self.sid = self._call("POST", "/session", {"title": f"prism {task.id}"})["id"]
+        if self.setup.tools is not None:  # B/T: без навигатора ход не задаётся
+            self._ensure_mcp()
+        self.sid = self._call(
+            "POST", "/session", {"title": f"prism {task.id}"}, timeout=self.setup_timeout
+        )["id"]
         text = f"{task.system}\n\n---\n\n{task.prompt}" if task.system else task.prompt
         if self.hint and self.setup.tools is not None:  # B/T: навигатор стенда, проект = id задачи
             text = f"{text}\n\n{self.hint.format(project=task.id)}"
@@ -195,6 +211,12 @@ class OpencodeAgent(AgentAdapter):
         if err and err.get("name") != ABORTED:
             detail = (err.get("data") or {}).get("message") or err.get("name")
             out.invalid, out.error = True, f"{self.name}: {detail}"
+        if not out.invalid and self.setup.tools is not None:
+            # навигатор отвалился посреди хода — модель доделывала без него: ход не годен
+            down = self._mcp_down()
+            if down:
+                out.invalid = True
+                out.error = f"{self.name}: навигатор отключился во время хода ({_fmt_mcp(down)})"
         if not out.stopped_by:
             out.stopped_by = "error" if out.invalid else "answer"
         return out
@@ -249,7 +271,8 @@ class OpencodeAgent(AgentAdapter):
         layer = self.setup.skills
         if layer is None:
             return
-        seen = {s.get("name") for s in (self._call("GET", "/skill") or []) if isinstance(s, dict)}
+        skills = self._call("GET", "/skill", timeout=self.setup_timeout) or []
+        seen = {s.get("name") for s in skills if isinstance(s, dict)}
         missing = sorted(set(layer.names) - seen)
         if missing:
             raise OpencodeError(
@@ -257,16 +280,62 @@ class OpencodeAgent(AgentAdapter):
                 f"({', '.join(missing[:5])}{'…' if len(missing) > 5 else ''})"
             )
 
+    # ── навигатор агента (MCP продукта) ─────────────────────────────────────
+    def _mcp_down(self) -> dict[str, str]:
+        """Серверы MCP каталога хода не в строю: {имя: статус}. Пустой список серверов — тоже отказ:
+        ход с навигатором без навигатора не задаётся."""
+        res = self._call("GET", "/mcp", timeout=self.setup_timeout) or {}
+        if not isinstance(res, dict) or not res:
+            return {"(нет серверов)": "—"}
+        state = {n: str((v or {}).get("status", "?")) for n, v in res.items()}
+        return {n: s for n, s in state.items() if s != MCP_OK and s not in MCP_SKIP}
+
+    def _ensure_mcp(self) -> None:
+        """Навигатор агента подключён в каталоге хода (GET /mcp), иначе модель работала бы без него,
+        а ход засчитался бы годным (прогон 03.12.2026: 14 отказов gyrfalcon под нагрузкой при
+        navigator_failures 0 — провайдер харнесса в ходе агента не участвует). Упавший сервер
+        переподключается (POST /mcp/{имя}/connect) до mcp_wait_s; не вышло — сбой стенда."""
+        deadline = time.monotonic() + self.mcp_wait_s
+        last = ""
+        while True:
+            down = self._mcp_down()
+            if not down:
+                return
+            if time.monotonic() > deadline:
+                raise OpencodeError(
+                    f"навигатор агента не подключён: {_fmt_mcp(down)}{' — ' + last if last else ''}"
+                )
+            for name in down:
+                if name.startswith("("):
+                    continue
+                try:
+                    self._call("POST", f"/mcp/{name}/connect", timeout=self.setup_timeout)
+                except OpencodeError as e:
+                    last = str(e)[:200]
+            time.sleep(self.poll_s)
+
     def _root_shell(self, command: str) -> None:
         """Команда оболочки сервера в корне рабочих каталогов — служебной сессией, без обращения к модели.
 
         Статус вызова оболочки — «completed» и при ошибке команды (проба 03.12.2026), поэтому успех
         подтверждает метка в выводе: команда идёт с -ErrorAction Stop, после ошибки метка не печатается.
         """
-        root = self._call("POST", "/session", {"title": "prism: служебная"}, directory=self.ws_root)
+        root = self._call(
+            "POST",
+            "/session",
+            {"title": "prism: служебная"},
+            directory=self.ws_root,
+            timeout=self.setup_timeout,
+        )
         try:
             body = {"agent": self.mode or "build", "command": f"{command}; '{SHELL_OK}'"}
-            res = self._call("POST", f"/session/{root['id']}/shell", body, directory=self.ws_root)
+            res = self._call(
+                "POST",
+                f"/session/{root['id']}/shell",
+                body,
+                directory=self.ws_root,
+                timeout=self.setup_timeout,
+            )
             tool = next((p for p in (res or {}).get("parts") or [] if p.get("type") == "tool"), {})
             state = tool.get("state") or {}
             if SHELL_OK not in str(state.get("output") or ""):
@@ -333,7 +402,8 @@ def identity(cfg: dict) -> dict:
         c.encoding = "utf-8"
         plugins = (c.json() or {}).get("plugin") or []
         version = (h.json() or {}).get("version", "?")
-        k = s.get(base + "/skill", timeout=timeout)
+        # GET /skill поднимает экземпляр каталога — на холодном сервере дольше минуты (03.12.2026)
+        k = s.get(base + "/skill", timeout=float(cfg.get("setup_timeout_s", SETUP_TIMEOUT_S)))
         k.raise_for_status()
         k.encoding = "utf-8"
         skills = k.json() or []
@@ -350,6 +420,10 @@ def identity(cfg: dict) -> dict:
     # свои скиллы продукта (DoC&coD — из расширения, плюс встроенные opencode); location — путь, не в хэш
     ident["skills"] = own_skills(skills, ("description", "content"))
     return ident
+
+
+def _fmt_mcp(down: dict[str, str]) -> str:
+    return ", ".join(f"{n}={s}" for n, s in sorted(down.items()))
 
 
 def _product_from_plugins(plugins: list) -> str:
