@@ -146,7 +146,10 @@ class GenerationRunner:
             from harness.agents import registry as agent_registry
 
             self.agent_cfg = agent_registry.load(agent_name or "builtin")
-            if self.extra_tools and self.agent_cfg["kind"] != "builtin":
+            if (
+                self.extra_tools
+                and not agent_registry.adapter_class(self.agent_cfg).accepts_manifest_tools
+            ):
                 # MCP агента со своим сервером задаёт ЕГО конфиг (Бисмарк — mcp.json сервиса); молча
                 # прогнать без заказанного сервиса значило бы мерить не того испытуемого
                 raise ValueError(

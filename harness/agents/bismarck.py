@@ -37,6 +37,10 @@ class BismarckError(RuntimeError):
 class BismarckAgent(AgentAdapter):
     name = "bismarck"
 
+    @classmethod
+    def identity(cls, cfg: dict) -> dict:
+        return identity(cfg)
+
     def prepare(self, setup):
         super().prepare(setup)
         from harness.navigators.registry import resolve_url
