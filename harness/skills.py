@@ -106,7 +106,13 @@ def git_exe() -> str:
 
 
 def _git(args: list[str], cwd: Path | None = None, binary: bool = False):
-    cmd = [git_exe(), "-c", "core.autocrlf=false", *args]
+    cmd = [git_exe(), "-c", "core.autocrlf=false"]
+    if cwd is not None:
+        # Кэш клона — наш каталог в work/, но создать его мог другой пользователь (хост — владелец,
+        # контейнер ходит под ContainerUser): git тогда отказывает «dubious ownership» (живая проверка
+        # 03.12.2026). Доверие — только этому каталогу, не safe.directory=*.
+        cmd += ["-c", f"safe.directory={Path(cwd).resolve().as_posix()}"]
+    cmd += args
     try:
         # аргументы — из манифеста испытуемого (репозиторий, коммит, путь), не ввод модели
         r = subprocess.run(cmd, cwd=cwd, capture_output=True, timeout=600)  # noqa: S603
