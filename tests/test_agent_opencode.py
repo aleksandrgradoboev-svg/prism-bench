@@ -381,6 +381,8 @@ def test_skills_layer_delivered_into_run_dir():
     assert "Copy-Item -Recurse 'C:\\prism-skills\\2299e17cdbd8-full-abcdef12'" in cmd
     assert "\\.docicod\\skills' -ErrorAction Stop" in cmd
     assert ".prism-skills.json" in cmd
+    # v8path учебной платформы для скриптов скиллов — в корень хода, только вместе со слоем
+    assert "Copy-Item 'C:\\docicod\\v8-project.json'" in cmd and "\\.v8-project.json'" in cmd
     # сверка: GET /skill каталога хода — до вопроса модели
     seen_at = next(i for i, c in enumerate(f.calls) if c[1] == "/skill")
     asked_at = next(i for i, c in enumerate(f.calls) if c[1] == "/session/ses1/prompt_async")

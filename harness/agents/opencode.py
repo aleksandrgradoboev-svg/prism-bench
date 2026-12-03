@@ -231,11 +231,18 @@ class OpencodeAgent(AgentAdapter):
         src = f"{conf['source_root'].rstrip(chr(92) + '/')}\\{layer.dir.name}"
         dst = f"{name}\\{conf['target'].strip(chr(92) + '/')}"
         parent = dst.rsplit("\\", 1)[0]
-        return (
+        cmd = (
             f"; New-Item -ItemType Directory -Force '{parent}' -ErrorAction Stop | Out-Null"
             f"; Copy-Item -Recurse '{src}' '{dst}' -ErrorAction Stop"
             f"; Remove-Item -Force '{dst}\\.prism-skills.json' -ErrorAction SilentlyContinue"
         )
+        # реестр проекта cc-1c-skills (v8path учебной платформы) — в корень хода, только вместе со слоем:
+        # база без слоя лишнего файла в каталоге не видит
+        if conf.get("v8_project"):
+            cmd += (
+                f"; Copy-Item '{conf['v8_project']}' '{name}\\.v8-project.json' -ErrorAction Stop"
+            )
+        return cmd
 
     def _check_skills_seen(self) -> None:
         """Каждый скилл слоя виден модели в каталоге хода (GET /skill) — иначе отпечаток соврал бы."""

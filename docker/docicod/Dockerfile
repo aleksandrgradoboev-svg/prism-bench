@@ -9,7 +9,11 @@
 #
 # Проба 03.12.2026: DoC&coD 2.1.44 (opencode 1.19.4) в Server Core работает от ContainerUser — агенты, плагины,
 # навигатор по MCP. VS Code не нужен: расширение только запускает `opencode serve` и пишет конфиг (entry.ps1).
-FROM mcr.microsoft.com/windows/servercore:ltsc2025
+# Этап 7б: база — образ учебной платформы стенда (Server Core ltsc2025 + 1cv8t + русские ресурсы + oledlg.dll),
+# тот же, что у оценки и навигатора: скрипты скиллов исполняют платформу так же, как у пользователя (проба 7-0).
+# Без образа платформы agent-docicod не собирается — он уже предпосылка стенда (docs/bench-procedure.md, шаг 4).
+ARG ONEC_IMAGE=prism-onec-training:8.5.4.2072
+FROM ${ONEC_IMAGE}
 
 SHELL ["powershell", "-NoLogo", "-NoProfile", "-Command", "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue';"]
 
@@ -32,6 +36,14 @@ RUN $exe = (Get-ChildItem C:\docicod\ext -Directory | Select-Object -First 1).Fu
     & $exe --version
 
 ENV PATH="C:\Program Files\PowerShell\7;C:\Windows\system32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0"
+# Реестр проекта для скриптов скиллов (формат cc-1c-skills): автопоиск платформы в них знает только
+# 1cv8\*\bin\1cv8.exe, учебную 1cv8t.exe находит лишь v8path. Адаптер кладёт файл в каталог хода вместе со
+# слоем скиллов (agents/docicod.yaml, skills.v8_project) — так платформу указывает и пользователь.
+RUN $exe = Get-ChildItem 'C:\Program Files (x86)\1cv8t' -Recurse -Filter 1cv8t.exe | Select-Object -First 1; `
+    if (-not $exe) { throw '1cv8t.exe нет — образ собран не на учебной платформе (ONEC_IMAGE)' }; `
+    $json = @{ v8path = $exe.FullName } | ConvertTo-Json; `
+    [IO.File]::WriteAllText('C:\docicod\v8-project.json', $json, (New-Object Text.UTF8Encoding $false)); `
+    $json
 # C:\run — HOME сервера и рабочие каталоги ходов; ContainerUser должен в нём писать.
 RUN New-Item -ItemType Directory C:\run | Out-Null; icacls C:\run /grant 'BUILTIN\Users:(OI)(CI)M' | Out-Null
 USER ContainerUser

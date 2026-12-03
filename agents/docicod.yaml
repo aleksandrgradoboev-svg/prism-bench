@@ -19,6 +19,8 @@ timeout_s: 60
 skills:
   source_root: C:\prism-skills
   target: .docicod\skills
+  # реестр проекта для скриптов скиллов: v8path учебной платформы (пишется при сборке образа, docker/docicod/Dockerfile)
+  v8_project: C:\docicod\v8-project.json
 # Бюджет хода со стороны призмы — только время (abort): шаги и вызовы инструментов ограничивает сам продукт
 # (плагин анти-лупа DoC&coD, пороги — умолчания расширения в docker/docicod/entry.ps1).
 budget:
