@@ -56,6 +56,10 @@ class OpencodeError(RuntimeError):
 class OpencodeAgent(AgentAdapter):
     name = "opencode"
 
+    @classmethod
+    def identity(cls, cfg: dict) -> dict:
+        return identity(cfg)
+
     def prepare(self, setup):
         super().prepare(setup)
         from harness.navigators.registry import resolve_url

@@ -64,6 +64,7 @@ def skill_tool() -> dict:
 
 class BuiltinLoopAgent(AgentAdapter):
     name = "builtin"
+    accepts_manifest_tools = True
 
     def submit(self, task: AgentTask) -> None:
         self.task = task

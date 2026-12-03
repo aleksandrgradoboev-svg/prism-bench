@@ -67,6 +67,13 @@ def _sha(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def _agents_dir() -> Path:
+    """Каталог реестра агентов — тот же, из которого реестр загружает агента (этап 8а)."""
+    from harness.agents import registry
+
+    return registry.AGENTS_DIR
+
+
 def _file_sha(path: Path) -> str | None:
     return hashlib.sha256(path.read_bytes()).hexdigest()[:16] if path.exists() else None
 
@@ -202,7 +209,7 @@ def subject_identity(
         "agent": (
             {
                 "name": manifest.agent,
-                "registry": _file_sha(PRISM / "agents" / f"{manifest.agent}.yaml"),
+                "registry": _file_sha(_agents_dir() / f"{manifest.agent}.yaml"),
                 **(agent_ident or {}),  # этап 6в: версия сервера агента; у встроенного цикла пусто
             }
             if manifest.agent
