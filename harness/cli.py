@@ -24,6 +24,7 @@ import sys
 from pathlib import Path
 
 from harness import check, orchestrate
+from harness.report.commands import add_report_commands
 from harness.ui import ACCENT, brand_title, console, print_logo, print_status_sections
 
 try:  # версия из метаданных установленного пакета (pyproject [project].version)
@@ -291,13 +292,36 @@ def cmd_score_spec(args: argparse.Namespace) -> int:
     """Этап 9б-3: механическая оценка техпостановки."""
     import hashlib
     import sqlite3
+    from uuid import uuid4
 
     from harness.loaders import PRISM
     from harness.score.spec_development import compare_development
     from harness.score.spec_inventory import load_index
     from harness.score.specification import SpecReference, parse_answer, score_spec
+    from harness.subject import stand_info
+
+    task = getattr(args, "task", None)
+    try:
+        provenance = (
+            {
+                "task_sha256": hashlib.sha256(task.read_bytes()).hexdigest() if task else None,
+                "reference_sha256": hashlib.sha256(Path(args.reference).read_bytes()).hexdigest(),
+                "stand": stand_info(),
+                "subject": getattr(args, "subject_fingerprint", None),
+                "controls": getattr(args, "controls_fingerprint", None),
+            }
+            if task
+            else None
+        )
+    except OSError as error:
+        print(f"данные для отчёта постановки: {error}", file=sys.stderr)
+        return 2
 
     def write_report(report: dict, code: int) -> int:
+        if provenance is not None:
+            report.update(
+                sample=uuid4().hex, task_id=getattr(args, "task_id", None), provenance=provenance
+            )
         text = json.dumps(report, ensure_ascii=False, indent=2)
         if args.out:
             Path(args.out).write_text(text + "\n", encoding="utf-8")
@@ -459,10 +483,30 @@ def cmd_real_generate(args: argparse.Namespace) -> int:
 
 def cmd_real_run(args: argparse.Namespace) -> int:
     """НАША команда (этап 9б-1): ход расширения кандидата на базе из DT (реалистичный трек)."""
+    from uuid import uuid4
+
     from harness.execute.onec import local_runner as lr
     from harness.execute.onec import realistic as rl
     from harness.execute.onec.real_case import load_check, run_check
+    from harness.execute.onec.runner import OneCRunResult
     from harness.loaders import PRISM
+    from harness.report.commands import write_json
+    from harness.report.portable import digest, read_json
+    from harness.subject import stand_info
+
+    output = getattr(args, "out", None)
+    task = getattr(args, "task", None)
+    task_id = getattr(args, "task_id", None)
+    generation_path = getattr(args, "generation", None)
+    if output and (not task_id or not re.fullmatch(r"[\w][\w.-]{0,159}", task_id)):
+        print("--out требует допустимый --task-id", file=sys.stderr)
+        return 2
+    if any((task, task_id, generation_path)) and not output:
+        print("--task, --task-id и --generation используются вместе с --out", file=sys.stderr)
+        return 2
+    if generation_path and not task:
+        print("--generation требует исходный текст задачи (--task)", file=sys.stderr)
+        return 2
 
     mode, path = next(
         (mode, path)
@@ -484,20 +528,110 @@ def cmd_real_run(args: argparse.Namespace) -> int:
     except (OSError, ValueError) as error:
         print(f"проверки задачи: {error}")
         return 2
-    exe = lr.find_platform()
-    if exe is None:
-        print(lr.unavailable_reason())
+    try:
+        if output:
+            protected = (Path(args.dt), Path(path), task, generation_path)
+            if output.resolve() in {p.resolve() for p in protected if p}:
+                raise ValueError("файл отчёта совпадает с входным файлом")
+        task_hash = rl.file_sha256(task) if task else None
+        generation = read_json(generation_path) if generation_path else {}
+        if generation_path and (
+            generation.get("status") != "ready"
+            or generation.get("task_sha256") != task_hash
+            or generation.get("candidate_sha256") != rl.tree_sha256(Path(args.candidate))
+        ):
+            raise ValueError("артефакт генерации не соответствует тексту задачи или кандидату")
+    except (OSError, ValueError) as error:
+        print(f"данные прогона: {error}", file=sys.stderr)
         return 2
-    root = PRISM / "work" / "_onec" / "real"
-    template = rl.prepare_template(Path(args.dt), root / "templates", exe)
-    run_root = root / "runs" / args.run
-    result, snapshot = run_check(
-        exe, template, run_root, Path(args.candidate), check, root / "etalon"
-    )
+
+    exe = lr.find_platform()
+    template = snapshot = None
+    if exe is None:
+        if not output:
+            print(lr.unavailable_reason())
+            return 2
+        result = OneCRunResult(status="infra_error")
+    else:
+        root = PRISM / "work" / "_onec" / "real"
+        try:
+            template = rl.prepare_template(Path(args.dt), root / "templates", exe)
+            result, snapshot = run_check(
+                exe,
+                template,
+                root / "runs" / args.run,
+                Path(args.candidate),
+                check,
+                root / "etalon",
+            )
+        except (OSError, RuntimeError) as error:
+            if not output:
+                raise
+            print(f"сбой стенда: {error}", file=sys.stderr)
+            result = OneCRunResult(status="infra_error")
     if snapshot is not None:
         print(f"снимок эталона: {snapshot}")
-    print(result.model_dump_json(indent=1))
-    return 0 if result.status == "ok" else 1
+    if output:
+        outcome = generation.get("outcome") or {}
+        try:
+            write_json(
+                {
+                    "schema_version": 1,
+                    "artifact": "real_run",
+                    "sample": (generation.get("sample") or digest(generation))
+                    if generation
+                    else uuid4().hex,
+                    "task_id": task_id,
+                    "provenance": {
+                        "stand": stand_info(),
+                        "task_sha256": task_hash,
+                        "checks_sha256": check.sha256,
+                        "dt_sha256": template.dt_sha256 if template else None,
+                        "platform": template.platform if template else None,
+                        "mode": check.mode,
+                        "etalon_sha256": rl.tree_sha256(check.etalon) if check.etalon else None,
+                        "ibcmd_sha256": rl.file_sha256(check.ibcmd) if check.ibcmd else None,
+                        "subject": digest(
+                            [
+                                generation["identity"],
+                                generation["requested_model"],
+                                generation["budget"],
+                                generation.get("reasoning_effort"),
+                            ]
+                        )
+                        if generation
+                        else None,
+                    },
+                    "generation": {
+                        **{
+                            key: generation.get(key)
+                            for key in ("budget", "reasoning_effort", "agent", "requested_model")
+                        },
+                        "outcome": {
+                            key: outcome.get(key)
+                            for key in (
+                                "elapsed",
+                                "answered_by",
+                                "tokens_input",
+                                "tokens_output",
+                                "tokens_cached",
+                            )
+                        },
+                    }
+                    if generation
+                    else None,
+                    "result": result.model_dump(
+                        include={"status", "passed", "total", "unverified_tests"}
+                    ),
+                },
+                output,
+            )
+        except (KeyError, OSError, ValueError) as error:
+            print(f"запись артефакта: {error}", file=sys.stderr)
+            return 2
+    else:
+        print(result.model_dump_json(indent=1))
+    return 2 if exe is None else 0 if result.status == "ok" else 1
 
 
 def cmd_run_code_gate(args: argparse.Namespace) -> int:
@@ -964,6 +1098,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ge.set_defaults(func=cmd_generate)
 
+    add_report_commands(sub)
+
     lb = sub.add_parser(
         "leaderboard",
         help="мгновенная сводка лидерборда из готовой оценки L1 (без пересчёта)",
@@ -1146,6 +1282,10 @@ def build_parser() -> argparse.ArgumentParser:
     rr.add_argument(
         "--run", default="manual", help="имя прогона: копия базы work/_onec/real/runs/<run>"
     )
+    rr.add_argument("--out", type=Path, help="артефакт прогона с данными для prism report")
+    rr.add_argument("--task-id", help="идентификатор задачи для --out")
+    rr.add_argument("--task", type=Path, help="исходный текст задачи для записи отпечатка")
+    rr.add_argument("--generation", type=Path, help="generation.json из prism real-generate")
     rr.set_defaults(func=cmd_real_run)
 
     sp = sub.add_parser(
@@ -1160,6 +1300,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sp.add_argument("--comparison", help="описание пары результатов разработки (JSON)")
     sp.add_argument("--out", help="путь для JSON-отчёта")
+    sp.add_argument("--task", type=Path, help="исходный текст задачи для переносимого отчёта")
+    sp.add_argument("--task-id", help="идентификатор задачи для переносимого отчёта")
+    sp.add_argument(
+        "--subject-fingerprint", help="отпечаток испытуемого, подготовившего постановку"
+    )
+    sp.add_argument("--controls-fingerprint", help="отпечаток условий генерации постановки")
     sp.set_defaults(func=cmd_score_spec)
 
     rg = sub.add_parser(

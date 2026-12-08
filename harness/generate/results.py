@@ -82,8 +82,10 @@ class TaskResult(BaseModel):
 
     task_id: str
     task_name: str
+    task_prompt_sha256: str = ""
     model_id: str
     model_name: str
+    model_key: str = ""
     context_loaded: bool = False
     context_objects: list[str] = Field(default_factory=list)
     context_analysis_cost: float = 0.0
@@ -121,6 +123,7 @@ class ExperimentResult(BaseModel):
     timestamp: str
     models_used: list[str] = Field(default_factory=list)
     tasks_count: int = 0
+    planned_tasks: list[str] = Field(default_factory=list)
     runs_per_task: int = 0
     task_results: list[TaskResult] = Field(default_factory=list)
     total_tokens: int = 0

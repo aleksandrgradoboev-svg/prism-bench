@@ -34,6 +34,7 @@ import yaml
 from rich.progress import BarColumn, MofNCompleteColumn, Progress, TextColumn, TimeElapsedColumn
 
 from harness.loaders import PRISM, ModelEntry, Task, load_edition, load_generation, load_tasks
+from harness.report.portable import task_prompt_sha256
 from harness.ui import console
 
 from .adapters.base import Adapter
@@ -200,7 +201,12 @@ class GenerationRunner:
                 # НАШЕ (этап 5): пара другого испытуемого (слой сменили между запусками) не
                 # засчитывается — иначе в одном эксперименте смешались бы два испытуемых
                 same = tr is not None and tr.subject_fingerprint in ("", self._fingerprints[key])
-                if same and tr.runs and all(r.success for r in tr.runs):
+                if (
+                    same
+                    and tr.runs
+                    and all(r.success for r in tr.runs)
+                    and tr.task_prompt_sha256 in ("", task_prompt_sha256(task.prompt))
+                ):
                     done[(task.id, key)] = tr
                     meter.add(tr.total_cost)
             if done:
@@ -241,6 +247,7 @@ class GenerationRunner:
             finally:
                 if sem:
                     sem.release()
+            tr.task_prompt_sha256 = task_prompt_sha256(task.prompt)
             meter.add(tr.total_cost)
             if not any(r.success for r in tr.runs):  # ни один прогон не удался (сеть/доступ) →
                 err = tr.runs[0].error if tr.runs else "нет прогонов"  # как исключение: не пишем,
@@ -292,6 +299,7 @@ class GenerationRunner:
 
         # сборка в исходном (детерминированном) порядке пар
         exp.task_results = [results[(t.id, k)] for (t, k) in pairs if (t.id, k) in results]
+        exp.planned_tasks = sorted({t.id for t, _ in pairs})
         order = {(t.id, k): i for i, (t, k) in enumerate(pairs)}
         exp.stand_failures = sorted(failures, key=lambda f: order[(f["task_id"], f["model"])])
         exp.calculate_totals()
@@ -387,6 +395,7 @@ class GenerationRunner:
             task_name=task.name,
             model_id=entry.id,
             model_name=entry.name,
+            model_key=key,
             subject_fingerprint=getattr(self, "_fingerprints", {}).get(key, ""),
         )
 
@@ -515,6 +524,7 @@ class GenerationRunner:
             task_name=task.name,
             model_id=entry.id,
             model_name=entry.name,
+            model_key=key,
             subject_fingerprint=getattr(self, "_fingerprints", {}).get(key, ""),
         )
         mp = self.params.get("model_params", {}).get(key, {})

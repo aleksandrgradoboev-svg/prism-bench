@@ -672,6 +672,8 @@ docker compose run --rm harness-onec score --experiment results/<экспери�
 
 ## 8. Разбор результатов
 
+[Переносимый JSON и сравнение прогонов](run-comparison.md) описывают команды `prism report` и `prism compare`.
+
 | Файл | Что внутри |
 |---|---|
 | `results/experiment_<кат>_<дата>.json` | ответы испытуемых: на каждую пару задача × модель — прогоны, токены, стоимость, время, журнал вызовов инструментов |
