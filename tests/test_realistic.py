@@ -29,10 +29,10 @@ def make_ext(root: Path, name: str = "Кандидат", code: str = "") -> Path
 
 
 def _op(args):
-    """Операция вызова: первый ключ платформы, кроме соединения (/F, /N)."""
+    """Операция конфигуратора идёт после параметров базы и пользователя."""
     if "ENTERPRISE" in args:
         return "ENTERPRISE"
-    return next((a for a in args if a.startswith("/") and a not in ("/F", "/N")), args[0])
+    return args[args.index("/N") + 2]
 
 
 class FakePlatform:
