@@ -287,6 +287,55 @@ def cmd_score(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_score_spec(args: argparse.Namespace) -> int:
+    """Этап 9б-3: механическая оценка техпостановки."""
+    import hashlib
+    import sqlite3
+
+    from harness.loaders import PRISM
+    from harness.score.spec_development import compare_development
+    from harness.score.spec_inventory import load_index
+    from harness.score.specification import SpecReference, parse_answer, score_spec
+
+    def write_report(report: dict, code: int) -> int:
+        text = json.dumps(report, ensure_ascii=False, indent=2)
+        if args.out:
+            Path(args.out).write_text(text + "\n", encoding="utf-8")
+        else:
+            print(text)
+        return code
+
+    try:
+        raw = Path(args.answer).read_bytes()
+    except OSError as error:
+        return write_report({"status": "no_result", "reason": str(error)}, 2)
+    try:
+        answer, prose = parse_answer(raw.decode("utf-8-sig"))
+    except ValueError as error:
+        return write_report({"status": "format_error", "reason": str(error)}, 1)
+    try:
+        inventory = load_index(Path(args.index))
+        etalon = SpecReference.model_validate_json(
+            Path(args.reference).read_text(encoding="utf-8-sig")
+        )
+        report = score_spec(answer, prose, etalon, inventory)
+    except (OSError, ValueError, sqlite3.Error) as error:
+        return write_report({"status": "no_result", "reason": str(error)}, 2)
+
+    answer_sha256 = hashlib.sha256(raw).hexdigest()
+    report["answer_sha256"] = answer_sha256
+    if args.comparison:
+        try:
+            report["utility"] = compare_development(
+                Path(args.comparison), answer_sha256, PRISM / "work" / "_onec" / "real"
+            )
+        except (OSError, ValueError, RuntimeError) as error:
+            report["utility"] = {"status": "no_result", "reason": str(error)}
+    else:
+        report["utility"] = {"status": "not_run"}
+    return write_report(report, 0)
+
+
 def cmd_leaderboard(args: argparse.Namespace) -> int:
     orchestrate.leaderboard_report(args.experiment, full=args.full)
     return 0
@@ -392,6 +441,49 @@ def cmd_run_code_serve(args: argparse.Namespace) -> int:
 
     serve(args.bind, args.port)
     return 0
+
+
+def cmd_real_run(args: argparse.Namespace) -> int:
+    """НАША команда (этап 9б-1): ход расширения кандидата на базе из DT (реалистичный трек)."""
+    from harness.execute.onec import local_runner as lr
+    from harness.execute.onec import realistic as rl
+    from harness.execute.onec.real_case import load_check, run_check
+    from harness.loaders import PRISM
+
+    mode, path = next(
+        (mode, path)
+        for mode, path in (
+            ("server", args.tests),
+            ("client", args.client_tests),
+            ("rights", args.rights),
+            ("effective-rights", args.effective_rights),
+        )
+        if path is not None
+    )
+    try:
+        check = load_check(
+            mode,
+            Path(path),
+            Path(args.etalon) if args.etalon else None,
+            Path(args.ibcmd).resolve() if args.ibcmd else None,
+        )
+    except (OSError, ValueError) as error:
+        print(f"проверки задачи: {error}")
+        return 2
+    exe = lr.find_platform()
+    if exe is None:
+        print(lr.unavailable_reason())
+        return 2
+    root = PRISM / "work" / "_onec" / "real"
+    template = rl.prepare_template(Path(args.dt), root / "templates", exe)
+    run_root = root / "runs" / args.run
+    result, snapshot = run_check(
+        exe, template, run_root, Path(args.candidate), check, root / "etalon"
+    )
+    if snapshot is not None:
+        print(f"снимок эталона: {snapshot}")
+    print(result.model_dump_json(indent=1))
+    return 0 if result.status == "ok" else 1
 
 
 def cmd_run_code_gate(args: argparse.Namespace) -> int:
@@ -1007,6 +1099,42 @@ def build_parser() -> argparse.ArgumentParser:
     rc.add_argument("--bind", default="0.0.0.0")  # noqa: S104 — сервис живёт в internal-сети compose
     rc.add_argument("--port", type=int, default=8790)
     rc.set_defaults(func=cmd_run_code_serve)
+
+    rr = sub.add_parser(
+        "real-run",
+        help="этап 9б: ход расширения кандидата на базе из DT (реалистичный трек), тесты в отменяемой транзакции",
+    )
+    rr.add_argument("--dt", required=True, help="DT базы (приносит пользователь)")
+    rr.add_argument("--candidate", required=True, help="каталог исходников расширения кандидата")
+    check_group = rr.add_mutually_exclusive_group(required=True)
+    check_group.add_argument("--tests", help="модуль тестов задачи (ПризмаТесты, .bsl)")
+    check_group.add_argument("--client-tests", help="модуль клиентских тестов формы (.bsl)")
+    check_group.add_argument("--rights", help="критерии объявленных прав ролей (JSON)")
+    check_group.add_argument(
+        "--effective-rights", help="критерии прав в сеансе пользователя (JSON)"
+    )
+    rr.add_argument("--ibcmd", help="путь к ibcmd для проверки фактических прав")
+    rr.add_argument(
+        "--etalon", default=None, help="каталог эталонного расширения — для снимка на той же базе"
+    )
+    rr.add_argument(
+        "--run", default="manual", help="имя прогона: копия базы work/_onec/real/runs/<run>"
+    )
+    rr.set_defaults(func=cmd_real_run)
+
+    sp = sub.add_parser(
+        "score-spec", help="этап 9б-3: оценить техпостановку и парный результат разработки"
+    )
+    sp.add_argument("--answer", required=True, help="техпостановка (.md с блоком json)")
+    sp.add_argument(
+        "--reference", required=True, help="утверждённый список объектов для задачи (JSON)"
+    )
+    sp.add_argument(
+        "--index", required=True, help="доверенный индекс gyrfalcon той же конфигурации (.db)"
+    )
+    sp.add_argument("--comparison", help="описание пары результатов разработки (JSON)")
+    sp.add_argument("--out", help="путь для JSON-отчёта")
+    sp.set_defaults(func=cmd_score_spec)
 
     rg = sub.add_parser(
         "run-code-gate",
