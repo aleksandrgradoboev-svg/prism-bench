@@ -394,6 +394,30 @@ def cmd_run_code_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_real_run(args: argparse.Namespace) -> int:
+    """НАША команда (этап 9б-1): ход расширения кандидата на базе из DT (реалистичный трек)."""
+    from harness.execute.onec import local_runner as lr
+    from harness.execute.onec import realistic as rl
+    from harness.loaders import PRISM
+
+    exe = lr.find_platform()
+    if exe is None:
+        print(lr.unavailable_reason())
+        return 2
+    root = PRISM / "work" / "_onec" / "real"
+    template = rl.prepare_template(Path(args.dt), root / "templates", exe)
+    base = rl.working_copy(template, root / "runs" / args.run / "ib")
+    runner = rl.RealRunner(exe, base, root / "runs" / args.run / "work")
+    tests = Path(args.tests).read_text(encoding="utf-8-sig")
+    snapshot = None
+    if args.etalon:
+        snapshot = runner.capture_snapshot(Path(args.etalon), tests, root / "etalon")
+        print(f"снимок эталона: {snapshot}")
+    result = runner.run_candidate(Path(args.candidate), tests, snapshot)
+    print(result.model_dump_json(indent=1))
+    return 0 if result.status == "ok" else 1
+
+
 def cmd_run_code_gate(args: argparse.Namespace) -> int:
     """НАША команда (этап 6б): шлюз nat → internal к сервису run-code (сервис run-code-gate)."""
     from harness.runcode.relay import serve
@@ -1007,6 +1031,21 @@ def build_parser() -> argparse.ArgumentParser:
     rc.add_argument("--bind", default="0.0.0.0")  # noqa: S104 — сервис живёт в internal-сети compose
     rc.add_argument("--port", type=int, default=8790)
     rc.set_defaults(func=cmd_run_code_serve)
+
+    rr = sub.add_parser(
+        "real-run",
+        help="этап 9б: ход расширения кандидата на базе из DT (реалистичный трек), тесты в отменяемой транзакции",
+    )
+    rr.add_argument("--dt", required=True, help="DT базы (приносит пользователь)")
+    rr.add_argument("--candidate", required=True, help="каталог исходников расширения кандидата")
+    rr.add_argument("--tests", required=True, help="модуль тестов задачи (ПризмаТесты, .bsl)")
+    rr.add_argument(
+        "--etalon", default=None, help="каталог эталонного расширения — для снимка на той же базе"
+    )
+    rr.add_argument(
+        "--run", default="manual", help="имя прогона: копия базы work/_onec/real/runs/<run>"
+    )
+    rr.set_defaults(func=cmd_real_run)
 
     rg = sub.add_parser(
         "run-code-gate",
