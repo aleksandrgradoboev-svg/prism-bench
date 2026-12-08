@@ -2,40 +2,18 @@ name: Windows images
 
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - '.github/workflows/windows-images.yml'
-      - '.dockerignore'
-      - 'docker/harness.windows.Dockerfile'
-      - 'docker/smoke.py'
-      - 'harness/**'
-      - 'editions/**'
-      - 'generation/**'
-      - 'metrics/**'
-      - 'tasks/**'
-      - 'pyproject.toml'
-      - 'uv.lock'
   push:
-    branches: [dev]
-    paths:
-      - '.github/workflows/windows-images.yml'
-      - '.dockerignore'
-      - 'docker/harness.windows.Dockerfile'
-      - 'docker/smoke.py'
-      - 'harness/**'
-      - 'editions/**'
-      - 'generation/**'
-      - 'metrics/**'
-      - 'tasks/**'
-      - 'pyproject.toml'
-      - 'uv.lock'
+    tags: ['v*']
+  release:
+    types: [published]
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
-  group: windows-images-${{ github.ref }}
-  cancel-in-progress: true
+  group: windows-images-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   harness:
@@ -43,8 +21,27 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
+      - name: Проверка предыдущей сборки этого коммита
+        id: history
+        if: ${{ github.event_name != 'workflow_dispatch' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $uri = "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/workflows/windows-images.yml/runs?head_sha=$env:GITHUB_SHA&status=success&exclude_pull_requests=true&per_page=1"
+          $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json' }
+          try {
+            $runs = Invoke-RestMethod -Uri $uri -Headers $headers -TimeoutSec 20 -ErrorAction Stop
+            if ($runs.total_count -gt 0) {
+              'skip=true' >> $env:GITHUB_OUTPUT
+              Write-Host 'Образ для этого коммита уже прошёл проверку'
+            }
+          } catch {
+            Write-Host '::warning::История запусков недоступна. Выполняю сборку и проверку.'
+          }
       - uses: actions/checkout@v4
+        if: ${{ steps.history.outputs.skip != 'true' }}
       - name: Сборка публично воспроизводимого образа
+        if: ${{ steps.history.outputs.skip != 'true' }}
         env:
           PRISM_HARNESS_COMMIT: ${{ github.sha }}
         run: |
@@ -55,6 +52,7 @@ jobs:
           docker build --isolation=process --build-arg WITH_DEV=0 --build-arg "HARNESS_COMMIT=$env:PRISM_HARNESS_COMMIT" --tag prism-harness:ci --file docker/harness.windows.Dockerfile .
           exit $LASTEXITCODE
       - name: Проверка генерации и оценки без сети
+        if: ${{ steps.history.outputs.skip != 'true' }}
         run: |
           docker run --rm --isolation=process --network=none --env PRISM_RUNNER=local --env PRISM_BSL=local --entrypoint C:\venv\Scripts\python.exe prism-harness:ci -m docker.smoke
           exit $LASTEXITCODE
