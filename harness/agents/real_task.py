@@ -7,6 +7,7 @@ import json
 import re
 import shutil
 from pathlib import Path
+from uuid import uuid4
 
 from harness.agents import AgentSetup, AgentTask, registry, run_agent
 from harness.loaders import load_generation
@@ -58,7 +59,10 @@ def generate_module(
         module = candidate / "CommonModules" / modules[0].stem / "Ext" / "Module.bsl"
         module.parent.mkdir(parents=True, exist_ok=True)
         module.write_text(blocks[0].rstrip() + "\n", encoding="utf-8-sig")
+    from harness.execute.onec.realistic import tree_sha256
+
     report = {
+        "sample": uuid4().hex,
         "status": "ready" if valid else ("stand_error" if result.invalid else "no_module"),
         "agent": agent_name,
         "identity": identity,
@@ -66,6 +70,7 @@ def generate_module(
         "requested_model": entry.api_id,
         "reasoning_effort": cfg.get("reasoning_effort") or entry.access.reasoning_effort,
         "budget": budget.model_dump(),
+        "candidate_sha256": tree_sha256(candidate) if valid else None,
         "task_sha256": hashlib.sha256(task.read_bytes()).hexdigest(),
         "prompt": SYSTEM,
         "outcome": result.model_dump(exclude={"answer", "files"}),

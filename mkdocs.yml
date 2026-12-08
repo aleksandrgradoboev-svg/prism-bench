@@ -55,6 +55,7 @@ nav:
   - Как это работает: how-it-works.md
   - Честные границы: validity.md
   - Как запустить: cli.md
+  - Отчёт и сравнение прогонов: run-comparison.md
   - 'Стенд prism-bench: техническое описание': stand.md
   - Глоссарий: glossary.md
   - Как участвовать: https://github.com/genlab-1c/prism/blob/main/CONTRIBUTING.md

@@ -480,7 +480,16 @@ def run(
         )
         group["runs"].append(res["run"])
 
+    from harness.report.portable import l1_evaluator, task_bundle, task_prompt_sha256
+
     result_tasks = list(groups.values())
+    task_fingerprints = {
+        task_id: {
+            "bundle": task_bundle(tasks[task_id].dir),
+            "prompt": task_prompt_sha256(tasks[task_id].prompt),
+        }
+        for task_id in {group["task_id"] for group in result_tasks}
+    }
     truth = None
     if any(
         t.category == "T" for t in tasks.values() if t.id in {g["task_id"] for g in result_tasks}
@@ -489,7 +498,7 @@ def run(
 
         truth = pair_results(result_tasks)  # НАША T: балл за пару, величины раздельны
 
-    return {
+    output = {
         "experiment_id": exp_id,
         "evaluator_id": "auto_l1",  # против expert_01 в экспертной разметке
         "edition": edition.name,
@@ -505,6 +514,16 @@ def run(
         "tasks": result_tasks,
         **({"truth": truth} if truth else {}),
     }
+
+    evaluators = {
+        category: l1_evaluator(category, experiment.get("stand", {}), output)
+        for category in {tasks[group["task_id"]].category for group in result_tasks}
+    }
+    for group in result_tasks:
+        task_id = group["task_id"]
+        group["measurement_task"] = task_fingerprints[task_id]
+        group["measurement_evaluator"] = evaluators[tasks[task_id].category]
+    return output
 
 
 def _stand_now() -> dict:
