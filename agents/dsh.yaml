@@ -1,0 +1,6 @@
+name: dsh
+adapter: harness.agents.headless:DeepSeekHarnessAgent
+budget:
+  wall_s: 600
+  max_turns: 0
+  max_tool_calls: 0

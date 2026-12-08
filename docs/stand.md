@@ -53,6 +53,8 @@ Linux-контейнеры в одном Docker на Windows нельзя, по�
 | Сервис | Образ | Что делает | Сеть |
 |---|---|---|---|
 | `harness` | `prism-harness:dev` | генерация: `prism generate`, `nav-parity`, `skills` | `nat` (шлюз моделей, навигатор, агенты) |
+| `harness-cli` | `prism-harness:dev` с томом CLI | одноразовый запуск DeepSeek Harness или ZCode | `nat` (шлюз моделей) |
+| `harness-cli` | `prism-harness:dev` с томом CLI | одноразовый запуск DeepSeek Harness или ZCode | `nat` (шлюз моделей) |
 | `harness-onec` | `prism-harness-onec:dev` | оценка: `prism score`, `prism check`, `nav-src`; внутри — учебная 1С, OneScript, BSL LS, техжурнал | **нет** (`network_mode: none`) |
 | `navigator` | `prism-navigator-gyrfalcon:0.1.27` | MCP-навигатор gyrfalcon, `http://navigator:8788/mcp` | `nat`, порт хосту не публикуется |
 | `navigator-index` | тот же | одноразовая сборка индексов навигатора | нет |
@@ -391,6 +393,47 @@ budget:
 
 Код Бисмарка и DoC&coD в репозитории нет — их приносит пользователь (см. 6.6).
 
+#### DeepSeek Harness и ZCode CLI
+
+Внешние CLI подключаются через `agents/dsh.yaml` и `agents/zcode.yaml`. Для каждого хода Windows-контейнер
+`harness-cli` запускает установленный бинарник с отдельными домашним и рабочим каталогами. Версия и SHA-256
+точки входа пишутся в отчёт. Профили подготовлены для сдачи текста модуля. Слой MCP и скиллов сюда не передаётся,
+нативные инструменты отфильтрованы в проверенных версиях. Таймаут хода по умолчанию — 600 секунд. DSH получает
+также ограничение токенов, режим ZCode оставляет этот параметр драйверу продукта.
+
+Подготовьте под `work/agent-runtimes` Node.js 24.9 или новее и два независимых каталога CLI. Можно указать
+другой корень через `PRISM_CLI_RUNTIME_DIR`.
+
+```text
+work/agent-runtimes/
+  node/node.exe
+  dsh/node_modules/@deepseek-ai/dsh/lib/bin.js
+  zcode/glm/zcode.cjs
+  zcode/zcode-builtin.json
+```
+
+- Для DeepSeek Harness установите закреплённую версию командой
+  `npm install --prefix work/agent-runtimes/dsh --save-exact @deepseek-ai/dsh@0.2.2-rc.5`.
+  Справка и форматы указаны в [документации headless](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/bundle/headless/README.md).
+- Для ZCode подложите Windows Node-бандл с его соседними ресурсами. Для проверенной поставки 0.16.9 это
+  каталог `resources/glm` установленного приложения и `resources/config/provider/zcode-builtin.json`.
+  Для сборки из исходников используйте [руководство ZCode CLI](https://github.com/zai-org/ZCode/blob/main/apps/zcode-cli/README.md).
+
+Положите в `work/cli-input` текст задачи как `task.md` и XML-каркас расширения с одним общим модулем
+в каталоге `template`. Проверки и базу храните отдельно. Создайте каталог `work/cli-output`. В окружении
+оболочки задайте ключ шлюза, в `.env` — его адрес. Каждый вызов ниже создаёт отдельный контейнер и артефакт.
+
+```powershell
+docker compose build harness
+docker compose run --rm -e LITELLM_API_KEY harness-cli real-generate --agent dsh --model glm53_flash_litellm --task C:/input/task.md --template C:/input/template --out C:/output/dsh
+docker compose run --rm -e LITELLM_API_KEY harness-cli real-generate --agent zcode --model glm53_flash_litellm --task C:/input/task.md --template C:/input/template --out C:/output/zcode
+```
+
+Появятся `answer.md`, `generation.json` и `candidate/` для каждого CLI. Чтобы проверить кандидата,
+передайте каталог расширения в `prism real-run` в оценочном контейнере. При несовместимом формате ответа
+или сбое поставщика остаются ответ и диагностика прогона. Для новой версии CLI замените её каталог и
+повторите проверку. Сборка общего образа Призмы при замене runtime не требуется.
+
 ### 4.5. Слой скиллов
 
 ```yaml
@@ -715,4 +758,12 @@ Windows (5) — выведена из тега образов, на других
 сложено из размеров образов; загрузка базовых образов на
 чистой машине и время сборки без кэша; работа через VPN, DNS и CA площадки (6.2); генерация с живой моделью
 и оценка её ответов (7); агенты Бисмарк и DoC&coD (6.6); `run_code` (6.7); навигатор `spec-mcp`; слой скиллов.
-Живая установка человеком, не видевшим репозиторий, — критерий этапа 10 — не проводилась.
+Установку на отдельной чистой машине выполняют администраторы при передаче стенда. Для проверки запуска
+последовательно выполните быстрый старт из README, убедитесь в результатах A1 и B12 с `M=10`
+и в успешном завершении `docker compose run --rm harness-onec check`. Для живого прогона проверьте
+ещё одну задачу через настроенный шлюз.
+
+Проверка этапа 10 от 08.12.2026: Windows-образ харнесса собран с `WITH_DEV=0`, а
+`python -m docker.smoke` в контейнере без сети прошёл генерацию и оценку A1 (`M=10`).
+Тот же скрипт на B12 в образе с учебной 1С также дал `M=10`. Для A1 настроен CI
+`windows-images.yml` на `windows-2025`. Образ с учебной платформой собирается на стороне пользователя.

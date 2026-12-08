@@ -1,0 +1,60 @@
+name: Windows images
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/windows-images.yml'
+      - '.dockerignore'
+      - 'docker/harness.windows.Dockerfile'
+      - 'docker/smoke.py'
+      - 'harness/**'
+      - 'editions/**'
+      - 'generation/**'
+      - 'metrics/**'
+      - 'tasks/**'
+      - 'pyproject.toml'
+      - 'uv.lock'
+  push:
+    branches: [dev]
+    paths:
+      - '.github/workflows/windows-images.yml'
+      - '.dockerignore'
+      - 'docker/harness.windows.Dockerfile'
+      - 'docker/smoke.py'
+      - 'harness/**'
+      - 'editions/**'
+      - 'generation/**'
+      - 'metrics/**'
+      - 'tasks/**'
+      - 'pyproject.toml'
+      - 'uv.lock'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-images-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  harness:
+    name: Windows harness + mock
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Сборка публично воспроизводимого образа
+        env:
+          PRISM_HARNESS_COMMIT: ${{ github.sha }}
+        run: |
+          $engine = docker info --format '{{.OSType}}'
+          if ($LASTEXITCODE -ne 0 -or $engine -ne 'windows') {
+            throw 'Нужен работающий Docker Engine в режиме Windows-контейнеров'
+          }
+          docker build --isolation=process --build-arg WITH_DEV=0 --build-arg "HARNESS_COMMIT=$env:PRISM_HARNESS_COMMIT" --tag prism-harness:ci --file docker/harness.windows.Dockerfile .
+          exit $LASTEXITCODE
+      - name: Проверка генерации и оценки без сети
+        run: |
+          docker run --rm --isolation=process --network=none --env PRISM_RUNNER=local --env PRISM_BSL=local --entrypoint C:\venv\Scripts\python.exe prism-harness:ci -m docker.smoke
+          exit $LASTEXITCODE
