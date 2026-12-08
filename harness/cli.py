@@ -443,6 +443,20 @@ def cmd_run_code_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_real_generate(args: argparse.Namespace) -> int:
+    from harness.agents.real_task import generate_module
+
+    try:
+        ready = generate_module(
+            args.task, args.template, args.out, agent_name=args.agent, model_key=args.model
+        )
+    except (OSError, ValueError) as error:
+        console.print(str(error), markup=False)
+        return 1
+    console.print(f"Результат: {args.out / 'generation.json'}", markup=False)
+    return 0 if ready else 1
+
+
 def cmd_real_run(args: argparse.Namespace) -> int:
     """НАША команда (этап 9б-1): ход расширения кандидата на базе из DT (реалистичный трек)."""
     from harness.execute.onec import local_runner as lr
@@ -1099,6 +1113,18 @@ def build_parser() -> argparse.ArgumentParser:
     rc.add_argument("--bind", default="0.0.0.0")  # noqa: S104 — сервис живёт в internal-сети compose
     rc.add_argument("--port", type=int, default=8790)
     rc.set_defaults(func=cmd_run_code_serve)
+
+    rg = sub.add_parser(
+        "real-generate", help="получить модуль реалистичной задачи через внешний CLI-агент"
+    )
+    rg.add_argument("--task", type=Path, required=True, help="текст задачи Markdown")
+    rg.add_argument(
+        "--template", type=Path, required=True, help="шаблон расширения с одним модулем"
+    )
+    rg.add_argument("--out", type=Path, required=True, help="новый каталог ответа и расширения")
+    rg.add_argument("--agent", choices=["dsh", "zcode"], required=True)
+    rg.add_argument("--model", required=True, help="ключ модели из generation/models.yaml")
+    rg.set_defaults(func=cmd_real_generate)
 
     rr = sub.add_parser(
         "real-run",

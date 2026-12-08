@@ -62,6 +62,35 @@ services:
         target: C:\certs
         read_only: true
 
+  # Внешние CLI запускаются в отдельных контейнерах на образе харнесса, с версионным runtime-томом.
+  harness-cli:
+    profiles: [external-cli]
+    image: prism-harness:dev
+    isolation: ${PRISM_ISOLATION:-hyperv}
+    environment:
+      LITELLM_BASE_URL: ${LITELLM_BASE_URL:-}
+      PRISM_CA_BUNDLE: ${PRISM_CA_FILE:+C:/certs/${PRISM_CA_FILE}}
+      PRISM_AGENT_NODE: C:/agent-runtime/node/node.exe
+      PRISM_DSH_ENTRY: C:/agent-runtime/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js
+      PRISM_ZCODE_ENTRY: C:/agent-runtime/zcode/glm/zcode.cjs
+      PRISM_ZCODE_BUILTIN_CONFIG: C:/agent-runtime/zcode/zcode-builtin.json
+    volumes:
+      - type: bind
+        source: ${PRISM_CLI_RUNTIME_DIR:-./work/agent-runtimes}
+        target: C:\agent-runtime
+        read_only: true
+      - type: bind
+        source: ${PRISM_CLI_INPUT_DIR:-./work/cli-input}
+        target: C:\input
+        read_only: true
+      - type: bind
+        source: ${PRISM_CLI_OUTPUT_DIR:-./work/cli-output}
+        target: C:\output
+      - type: bind
+        source: ./certs
+        target: C:\certs
+        read_only: true
+
   # ОЦЕНКА: харнесс поверх учебной платформы 1С, все оси исполняются внутри контейнера
   # (1С — local_runner, OneScript и BSL LS — из образа). Здесь исполняется код, написанный моделью,
   # поэтому сервис намеренно БЕЗ СЕТИ и БЕЗ .env — ключа шлюза в этом контейнере нет вовсе

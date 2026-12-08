@@ -5,11 +5,14 @@
 # (образ харнесса копирует контекст целиком: без этих строк ключи уехали бы внутрь).
 .env
 .env.*
+**/.env
+**/.env.*
+**/*.env
 !.env.example
 certs/
 tools/
 work/
-results/auto/
+results/
 site/
 .venv
 venv

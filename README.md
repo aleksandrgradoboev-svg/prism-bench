@@ -43,23 +43,40 @@
 
 ### Быстрый старт
 
-Нужны Windows 11 Pro 24H2+ или Windows Server 2025 (образы — `ltsc2025`) с **Docker Engine** в режиме Windows-контейнеров, около **40 ГБ**
-диска, **свой дистрибутив учебной платформы 1С для Windows** (лицензия не разрешает распространять его ни в
-git, ни в образах) и адрес с ключом OpenAI-совместимого шлюза моделей. Подробно, с настройкой сети, VPN,
-агентов и разбором сбоев, — [docs/stand.md](docs/stand.md).
+Нужны Windows 11 Pro 24H2+ или Windows Server 2025 и Docker Engine в режиме Windows-контейнеров.
+Команды запускаются в PowerShell из корня клона. Для полной установки ориентируйтесь на 40 ГБ свободного места.
 
-```powershell
-docker build -t prism-onec-training:8.5.4.2072 -f docker/onec-training.windows.Dockerfile <каталог-распаковки>
-copy .env.example .env                      # адрес шлюза; ключ в .env не пишется
-mkdir work\nav, certs                       # каталоги томов compose сам не создаёт
-$env:PRISM_HARNESS_COMMIT = git rev-parse HEAD
-docker compose build harness harness-onec navigator
-docker compose run --rm harness-onec check  # все эталоны должны пройти
+1. **Проверьте Docker.** `docker info --format '{{.OSType}}'` должен вернуть `windows`.
+2. **Соберите харнесс и проверьте его без ключей и 1С.**
 
-$env:LITELLM_API_KEY = "<ключ>"
-docker compose run --rm -e LITELLM_API_KEY harness generate --category B --subject subjects/<имя>.yaml
-docker compose run --rm harness-onec score --experiment results/<эксперимент>.json
-```
+   ```powershell
+   $env:PRISM_HARNESS_COMMIT = git rev-parse HEAD
+   docker compose build harness
+   docker run --rm --isolation=hyperv --network=none --env PRISM_RUNNER=local --env PRISM_BSL=local --entrypoint C:\venv\Scripts\python.exe prism-harness:dev -m docker.smoke
+   ```
+
+   Ожидаемый итог — `A1: mock-генерация и оценка пройдены, M=10.0`. На Windows Server с совместимой
+   версией образа можно использовать `process`.
+3. **Добавьте 1С для платформенных задач.** Соберите образ из своего дистрибутива учебной платформы 8.5.4.2072.
+
+   ```powershell
+   docker build -t prism-onec-training:8.5.4.2072 -f docker/onec-training.windows.Dockerfile "C:\путь\к\распакованному-дистрибутиву"
+   New-Item -ItemType Directory -Force work\nav, certs, results | Out-Null
+   docker compose build harness-onec navigator
+   docker compose run --rm --entrypoint C:\venv\Scripts\python.exe harness-onec -m docker.smoke --category B
+   docker compose run --rm harness-onec check
+   ```
+
+4. **Подключите модель.** Создайте `.env` из `.env.example` и задайте адрес шлюза. Передайте ключ через
+   окружение текущего процесса. Оценщик запускается без сети.
+
+   ```powershell
+   docker compose run --rm -e LITELLM_API_KEY harness generate --category B --subject subjects/glm53flash-spec.yaml --tasks B12
+   docker compose run --rm harness-onec score --experiment results/<имя-эксперимента>.json
+   ```
+
+Сеть, установка платформы и подготовка навигатора описаны в [руководстве стенда](docs/stand.md).
+Отдельный контейнер для внешних CLI описан в разделе [DeepSeek Harness и ZCode CLI](docs/stand.md#deepseek-harness-и-zcode-cli).
 
 ### Известные ограничения
 
@@ -68,9 +85,10 @@ docker compose run --rm harness-onec score --experiment results/<экспери�
   рабочие файлы; полностью это закрывает только песочница на каждый запуск.
 - Живая установка на чистой машине человеком, не видевшим репозиторий, ещё не проводилась.
 
-### В работе
+### Реалистичный трек
 
-Реалистичный трек — задачи на типовой конфигурации и базе пользователя · CI на образах.
+`prism real-generate` формирует кандидат из текста задачи и XML-каркаса расширения. `prism real-run`
+проверяет его на одноразовой копии пользовательской базы. [Режимы проверок и формат постановок](docs/stand.md#34-реалистичный-трек-на-базе-из-dt).
 
 ---
 

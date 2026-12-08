@@ -1,0 +1,6 @@
+name: zcode
+adapter: harness.agents.headless:ZCodeAgent
+budget:
+  wall_s: 600
+  max_turns: 0
+  max_tool_calls: 0

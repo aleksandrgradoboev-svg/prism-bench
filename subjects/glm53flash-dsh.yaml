@@ -1,0 +1,3 @@
+model: glm53_flash_litellm
+edition: agent
+agent: dsh
