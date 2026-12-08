@@ -42,6 +42,8 @@ import re
 import shutil
 import subprocess
 import threading
+import time
+from collections.abc import Callable
 from pathlib import Path
 
 from harness.execute.sandbox import candidate_env
@@ -199,7 +201,9 @@ def _window_texts(pid: int) -> list[str]:
         return []
 
 
-def _run(cmd: list[str], timeout: int) -> tuple[int | None, str]:
+def _run(
+    cmd: list[str], timeout: int, *, stop_when: Callable[[], bool] | None = None
+) -> tuple[int | None, str]:
     """Запуск платформы с потолком времени. (код возврата | None при таймауте, окна).
 
     При таймауте ДО убийства процесса снимаем тексты его окон: модальная ошибка
@@ -212,12 +216,29 @@ def _run(cmd: list[str], timeout: int) -> tuple[int | None, str]:
         env=candidate_env(),  # ENTERPRISE исполняет код кандидата — секреты харнесса ему не видны
     )
     try:
-        return proc.wait(timeout=timeout), ""
+        if stop_when is None:
+            return proc.wait(timeout=timeout), ""
+        deadline = time.monotonic() + timeout
+        while True:
+            if stop_when():
+                return 0, ""
+            code = proc.poll()
+            if code is not None:
+                return code, ""
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise subprocess.TimeoutExpired(cmd, timeout)
+            try:
+                proc.wait(timeout=min(0.2, remaining))
+            except subprocess.TimeoutExpired:
+                pass
     except subprocess.TimeoutExpired:
         windows = " | ".join(_window_texts(proc.pid))
-        proc.kill()
-        proc.wait()
         return None, windows
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
 
 
 def _step(exe: Path, args: list[str], log: Path, timeout: int = STEP_TIMEOUT_S) -> tuple[bool, str]:

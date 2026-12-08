@@ -398,22 +398,48 @@ def cmd_real_run(args: argparse.Namespace) -> int:
     """НАША команда (этап 9б-1): ход расширения кандидата на базе из DT (реалистичный трек)."""
     from harness.execute.onec import local_runner as lr
     from harness.execute.onec import realistic as rl
+    from harness.execute.onec.real_effective_rights import run_effective_rights
+    from harness.execute.onec.real_rights import load_checks
     from harness.loaders import PRISM
 
+    try:
+        rights = load_checks(Path(args.rights)) if args.rights is not None else None
+        effective = load_checks(Path(args.effective_rights)) if args.effective_rights is not None else None
+    except (OSError, ValueError) as error:
+        print(f"проверки прав: {error}")
+        return 2
+    if args.etalon and args.tests is None:
+        print("--etalon применяется вместе с --tests")
+        return 2
+    ibcmd = Path(args.ibcmd).resolve() if args.ibcmd else None
+    if effective is not None and (ibcmd is None or not ibcmd.is_file()):
+        print("--effective-rights требует --ibcmd с путём к утилите ibcmd")
+        return 2
+    if args.ibcmd and effective is None:
+        print("--ibcmd применяется вместе с --effective-rights")
+        return 2
     exe = lr.find_platform()
     if exe is None:
         print(lr.unavailable_reason())
         return 2
     root = PRISM / "work" / "_onec" / "real"
     template = rl.prepare_template(Path(args.dt), root / "templates", exe)
-    base = rl.working_copy(template, root / "runs" / args.run / "ib")
-    runner = rl.RealRunner(exe, base, root / "runs" / args.run / "work")
-    tests = Path(args.tests).read_text(encoding="utf-8-sig")
+    run_root = root / "runs" / args.run
+    if effective is not None and ibcmd is not None:
+        result = run_effective_rights(exe, template, run_root / "work", Path(args.candidate), effective, ibcmd)
+        print(result.model_dump_json(indent=1))
+        return 0 if result.status == "ok" else 1
+    base = rl.working_copy(template, run_root / "ib")
+    runner = rl.RealRunner(exe, base, run_root / "work")
+    tests_path = args.client_tests if args.client_tests is not None else args.tests
+    tests = Path(tests_path).read_text(encoding="utf-8-sig") if tests_path is not None else ""
     snapshot = None
     if args.etalon:
         snapshot = runner.capture_snapshot(Path(args.etalon), tests, root / "etalon")
         print(f"снимок эталона: {snapshot}")
-    result = runner.run_candidate(Path(args.candidate), tests, snapshot)
+    result = runner.run_candidate(
+        Path(args.candidate), tests, snapshot, rights=rights, client=args.client_tests is not None
+    )
     print(result.model_dump_json(indent=1))
     return 0 if result.status == "ok" else 1
 
@@ -1038,7 +1064,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     rr.add_argument("--dt", required=True, help="DT базы (приносит пользователь)")
     rr.add_argument("--candidate", required=True, help="каталог исходников расширения кандидата")
-    rr.add_argument("--tests", required=True, help="модуль тестов задачи (ПризмаТесты, .bsl)")
+    check_group = rr.add_mutually_exclusive_group(required=True)
+    check_group.add_argument("--tests", help="модуль тестов задачи (ПризмаТесты, .bsl)")
+    check_group.add_argument("--client-tests", help="модуль клиентских тестов формы (.bsl)")
+    check_group.add_argument("--rights", help="критерии объявленных прав ролей (JSON)")
+    check_group.add_argument("--effective-rights", help="критерии прав в сеансе пользователя (JSON)")
+    rr.add_argument("--ibcmd", help="путь к ibcmd для проверки фактических прав")
     rr.add_argument(
         "--etalon", default=None, help="каталог эталонного расширения — для снимка на той же базе"
     )

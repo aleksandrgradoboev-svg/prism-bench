@@ -17,8 +17,8 @@
 дифференциальная: снимок снимается с ЭТАЛОННОГО расширения на той же базе и кэшируется по хэшу DT,
 версии платформы, эталона и тестов.
 
-Права ролей расширения проверяются НЕ здесь: ПравоДоступа(…, роль расширения) на 8.5.4 отвечает «Нет»
-при правах, дошедших до базы (проба 04.12.2026) — вид «права» проверяется разбором Rights.xml.
+Объявленные права роли проверяются по Rights.xml, выгруженному конфигуратором после применения
+расширения. Безопасный режим может ограничивать фактические права в сеансе.
 """
 
 from __future__ import annotations
@@ -30,13 +30,17 @@ import re
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from . import local_runner as lr
+from .real_rights import RoleRight, check_dump
 from .runner import OneCRunResult, parse_result
 
 RUNNER_EXT_NAME = "ПризмаПрогон"
 RUNNER_TEMPLATE = Path(__file__).with_name("real_runner_ext")
 TESTS_MODULE = Path("CommonModules") / "ПризмаТесты" / "Ext" / "Module.bsl"
+CLIENT_MODULE = Path("Ext") / "ManagedApplicationModule.bsl"
+CLIENT_TESTS_MARKER = "//<ПризмаКлиентскиеТесты>"
 BSP_STARTUP_OFF = "ОтключитьЛогикуНачалаРаботыСистемы"
 USER = "agent"  # пользователь бенчмарка в DT: полные права, ПУСТОЙ пароль (docs/bench-procedure.md)
 
@@ -98,11 +102,18 @@ def dangerous_calls(ext_dir: Path) -> list[str]:
     return sorted(hits)
 
 
-def build_runner_extension(tests_bsl: str, dest: Path) -> Path:
+def build_runner_extension(tests_bsl: str, dest: Path, *, client: bool = False) -> Path:
     """Прогонное расширение задачи: шаблон фреймворка + модуль тестов задачи."""
     if dest.exists():
         shutil.rmtree(dest)
     shutil.copytree(RUNNER_TEMPLATE, dest)
+    if client:
+        module = dest / CLIENT_MODULE
+        framework, marker, _ = module.read_text(encoding="utf-8-sig").partition(CLIENT_TESTS_MARKER)
+        if not marker:
+            raise ValueError("в прогонном расширении отсутствует место для клиентских тестов")
+        module.write_text(framework + tests_bsl.lstrip(_BOM), encoding="utf-8-sig")
+        return dest
     text = tests_bsl if tests_bsl.startswith(_BOM) else _BOM + tests_bsl
     (dest / TESTS_MODULE).write_text(text, encoding="utf-8")
     return dest
@@ -231,9 +242,26 @@ class RealRunner:
         if left:
             raise DirtyBaseError(f"после хода в базе остались расширения: {left}")
 
+    def _check_declared_rights(self, name: str, checks: list[RoleRight]) -> tuple[str | None, str]:
+        with TemporaryDirectory(prefix="rights-", dir=self.work) as directory:
+            ok, detail = self._designer(
+                ["/DumpConfigToFiles", directory, "-Extension", name], "rights-dump.log"
+            )
+            if not ok:
+                return None, f"выгрузка прав расширения: {detail}"
+            try:
+                return check_dump(Path(directory), checks), ""
+            except (OSError, ValueError) as error:
+                return None, f"чтение выгрузки прав расширения: {error}"
+
     # --- ход ---------------------------------------------------------------------------------
     def _session(
-        self, ext_dir: Path, tests_bsl: str, mode: str, etalon: Path | None
+        self,
+        ext_dir: Path,
+        tests_bsl: str,
+        mode: str,
+        etalon: Path | None,
+        rights: list[RoleRight] | None = None,
     ) -> tuple[str | None, str, bool]:
         """(текст result | None, причина, вина_кандидата). Расширения снимаются всегда."""
         name = extension_name(ext_dir)
@@ -245,7 +273,6 @@ class RealRunner:
                 f"имя расширения {RUNNER_EXT_NAME} занято прогонным расширением призмы",
                 True,
             )
-        runner_dir = build_runner_extension(tests_bsl, self.work / "runner-ext")
         result = self.work / f"result-{mode}.txt"
         loaded: list[str] = []
         try:
@@ -259,6 +286,12 @@ class RealRunner:
             )
             if not ok:
                 return None, f"модули расширения кандидата не компилируются: {detail}", True
+            if rights is not None:
+                text, detail = self._check_declared_rights(name, rights)
+                return text, detail, False
+            runner_dir = build_runner_extension(
+                tests_bsl, self.work / "runner-ext", client=mode == "клиент"
+            )
             ok, detail = self.load_extension(runner_dir, RUNNER_EXT_NAME, "runner")
             loaded.append(RUNNER_EXT_NAME)
             if not ok:
@@ -281,7 +314,13 @@ class RealRunner:
             self._ensure_clean()
 
     def run_candidate(
-        self, cand_ext: Path, tests_bsl: str, etalon_snapshot: Path | None = None
+        self,
+        cand_ext: Path,
+        tests_bsl: str,
+        etalon_snapshot: Path | None = None,
+        *,
+        rights: list[RoleRight] | None = None,
+        client: bool = False,
     ) -> OneCRunResult:
         """Ход кандидата: расширение кандидата + тесты задачи → PASSED/TOTAL (формат вендора)."""
         hits = dangerous_calls(cand_ext)
@@ -290,8 +329,9 @@ class RealRunner:
                 status="no_result",
                 infra_detail=f"предфильтр безопасности: {', '.join(hits)[:200]} — не запускаем, не измерено",
             )
+        mode = "клиент" if client else "проверка"
         text, detail, candidate_fault = self._session(
-            cand_ext, tests_bsl, "проверка", etalon_snapshot
+            cand_ext, tests_bsl, mode, etalon_snapshot, rights
         )
         if text is None:
             return OneCRunResult(

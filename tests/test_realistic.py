@@ -8,6 +8,7 @@ import pytest
 
 from harness.execute.onec import local_runner as lr
 from harness.execute.onec import realistic as rl
+from harness.execute.onec.real_rights import RoleRight
 
 CAND_CFG = """<?xml version="1.0" encoding="UTF-8"?>
 <MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.20">
@@ -44,6 +45,7 @@ class FakePlatform:
         self.loaded: list[str] = []
         self.fail_on: set[str] = set()
         self.leave_dirty = False
+        self.make_rights_dump = False
         self.result_text = result_text
 
     def step(self, exe, args, log: Path, timeout=0):
@@ -61,6 +63,17 @@ class FakePlatform:
         elif op == "/DumpDBCfgList":
             log.write_text("\n".join(self.loaded), encoding="utf-8")
             return True, "\n".join(self.loaded)
+        elif op == "/DumpConfigToFiles" and self.make_rights_dump:
+            dump = Path(args[args.index(op) + 1])
+            (dump / "Configuration.xml").touch()
+            role = dump / "Roles" / "ТестоваяРоль" / "Ext"
+            role.mkdir(parents=True)
+            (role.parent.parent / "ТестоваяРоль.xml").touch()
+            (role / "Rights.xml").write_text(
+                '<Rights xmlns="http://v8.1c.ru/8.2/roles"><object><name>Catalog.Валюты</name>'
+                "<right><name>Read</name><value>true</value></right></object></Rights>",
+                encoding="utf-8",
+            )
         log.write_text("", encoding="utf-8")
         return True, ""
 
@@ -102,6 +115,18 @@ def test_build_runner_extension_puts_task_tests_with_bom(tmp_path):
     assert (d / "Ext" / "ManagedApplicationModule.bsl").is_file()
 
 
+def test_client_checks_use_application_module_and_client_mode(tmp_path, fake):
+    bsl = "Функция ПризмаКлиентскиеТесты()\n\tВозврат ПроверкиФормы();\nКонецФункции\n"
+    real_runner = runner(tmp_path)
+    result = real_runner.run_candidate(make_ext(tmp_path), bsl, client=True)
+    assert result.status == "ok"
+    module = real_runner.work / "runner-ext" / rl.CLIENT_MODULE
+    text = module.read_text(encoding="utf-8-sig")
+    assert text.endswith(bsl) and text.count("Функция ПризмаКлиентскиеТесты()") == 1
+    param = next(command for command in fake.calls if "ENTERPRISE" in command)
+    assert ";клиент;" in param[param.index("/C") + 1]
+
+
 def test_candidate_pass_fail_parsed_and_extensions_removed(tmp_path, fake):
     res = runner(tmp_path).run_candidate(make_ext(tmp_path), TESTS)
     assert res.status == "ok" and (res.passed, res.total) == (1, 2)
@@ -121,6 +146,33 @@ def test_candidate_load_failure_is_candidates_fault_and_still_cleans(tmp_path, f
     res = runner(tmp_path).run_candidate(make_ext(tmp_path), TESTS)
     assert res.status == "candidate_error" and "применение" in res.infra_detail
     assert "ENTERPRISE" not in ops(fake.calls)
+    assert fake.loaded == []
+
+
+def test_declared_rights_checked_after_apply_without_enterprise(tmp_path, fake):
+    fake.make_rights_dump = True
+    checks = [
+        RoleRight(role=role, object="Catalog.Валюты", right=right, granted=granted)
+        for role, right, granted in [
+            ("ТестоваяРоль", "Read", True),
+            ("ТестоваяРоль", "Edit", False),
+            ("ТестоваяРоль", "Edit", True),
+            ("НетРоли", "Read", False),
+        ]
+    ]
+    res = runner(tmp_path).run_candidate(make_ext(tmp_path), "", rights=checks)
+    assert (res.status, res.passed, res.total) == ("ok", 2, 4)
+    assert "роль отсутствует" in res.log
+    operations = ops(fake.calls)
+    assert operations.index("/UpdateDBCfg") < operations.index("/DumpConfigToFiles")
+    assert "ENTERPRISE" not in operations
+    assert fake.loaded == []
+
+
+def test_missing_rights_dump_is_stand_failure(tmp_path, fake):
+    check = RoleRight(role="Роль", object="Catalog.Валюты", right="Read", granted=True)
+    res = runner(tmp_path).run_candidate(make_ext(tmp_path), "", rights=[check])
+    assert res.status == "no_result" and "Configuration.xml" in res.infra_detail
     assert fake.loaded == []
 
 
