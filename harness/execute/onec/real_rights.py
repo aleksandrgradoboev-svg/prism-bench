@@ -22,7 +22,11 @@ class RoleRight(BaseModel):
 
 
 def load_checks(path: Path) -> list[RoleRight]:
-    checks = TypeAdapter(list[RoleRight]).validate_json(path.read_text(encoding="utf-8-sig"))
+    return parse_checks(path.read_text(encoding="utf-8-sig"))
+
+
+def parse_checks(text: str) -> list[RoleRight]:
+    checks = TypeAdapter(list[RoleRight]).validate_json(text)
     if not checks:
         raise ValueError("список проверок прав пуст")
     return checks

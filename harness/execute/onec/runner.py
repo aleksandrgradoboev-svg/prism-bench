@@ -33,7 +33,8 @@ DOCKER_IMAGE = "prism-onec:latest"
 # PATH (в части старых образов PATH к бинарю битый).
 ONEC_BIN = '"$(ls /opt/1cv8t/x86_64/*/1cv8t 2>/dev/null | head -1)"'
 STEP_TIMEOUT_S = 180  # на каждый шаг конфигуратора (DESIGNER) или клиента 1С
-RESULT_RE = re.compile(r"PASSED=(\d+);TOTAL=(\d+);?(.*)", re.DOTALL)
+# Старые прогонные модули 1С печатали нулевой PASSED пустой строкой.
+RESULT_RE = re.compile(r"PASSED=(\d*);TOTAL=(\d+);?(.*)", re.DOTALL)
 
 # Сколько символов лога теста кладём в запись прогона. Классификация идёт по ПОЛНОМУ
 # логу (обрезка ниже по течению), но аудит читает сохранённое, и на 500 символах
@@ -551,7 +552,7 @@ def parse_result(text: str, entry: str | None = None) -> OneCRunResult:
     faults, unverified = _count_verdicts(log)
     return OneCRunResult(
         status="ok",
-        passed=int(m.group(1)),
+        passed=int(m.group(1) or 0),
         total=int(m.group(2)),
         log=log[:LOG_LIMIT],
         platform_errors=markers,
