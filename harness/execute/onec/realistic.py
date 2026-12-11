@@ -162,6 +162,36 @@ def prepare_template(dt: Path, cache_root: Path, exe: Path) -> BaseTemplate:
     return BaseTemplate(ib=ib, dt_sha256=dt_sha, platform=platform)
 
 
+def dump_config_sources(template: BaseTemplate, dest: Path, exe: Path) -> dict:
+    """Выгрузка конфигурации шаблона в XML — источник индекса навигатора для реалистичного трека
+    (НАШЕ, 11.12.2026). Выгружается та же база, на которой идут проверки: индекс и прогон не
+    расходятся ни версией конфигурации, ни платформой. Расширения не выгружаются — их в DT нет.
+
+    Готовность — source.json после кода 0 (как у шаблона): каталог без отметки — недовыгрузка,
+    его индексировать нельзя. Возвращает содержимое отметки."""
+    if dest.exists():
+        shutil.rmtree(dest)
+    dest.mkdir(parents=True)
+    log = dest.parent / f"{dest.name}.dump.log"
+    ok, detail = lr._step(
+        exe,
+        ["DESIGNER", "/F", str(template.ib), "/N", USER, "/DumpConfigToFiles", str(dest)],
+        log,
+        RESTORE_TIMEOUT_S,
+    )
+    if not ok:
+        raise RuntimeError(f"DumpConfigToFiles: {detail[:300]}")
+    if not (dest / "Configuration.xml").is_file():
+        raise RuntimeError("DumpConfigToFiles: в выгрузке нет Configuration.xml")
+    mark = {
+        "dt_sha256": template.dt_sha256,
+        "platform": template.platform,
+        "modules": sum(1 for _ in dest.rglob("*.bsl")),
+    }
+    (dest / "source.json").write_text(json.dumps(mark, ensure_ascii=False), encoding="utf-8")
+    return mark
+
+
 def working_copy(template: BaseTemplate, dest: Path) -> BaseTemplate:
     """Копия шаблона на прогон: одна на весь прогон, кандидаты базу не меняют."""
     if dest.exists():
