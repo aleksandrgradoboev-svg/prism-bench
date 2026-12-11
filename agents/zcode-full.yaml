@@ -7,6 +7,9 @@ adapter: harness.agents.headless:ZCodeAgent
 environment: full
 navigator_name: gyrfalcon
 navigator_url: env:PRISM_NAVIGATOR_URL|http://navigator:8788/mcp
+# headless без клиента разрешений режим build отказывает во всём, что требует одобрения (MCP, оболочка);
+# yolo одобряет, запрет --disallowed-tools (веб, вопросы человеку) проверяется раньше и остаётся в силе
+mode: yolo
 project_hint: >-
   Конфигурация 1С этой задачи — проект «{project}» в навигаторе gyrfalcon (параметр project его инструментов).
 skills:

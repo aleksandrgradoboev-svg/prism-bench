@@ -501,7 +501,9 @@ class ZCodeAgent(HeadlessAgent):
             "--cwd",
             str(self.workspace),
             "--mode",
-            "build",
+            # headless без клиента разрешений: build отказывает во всём, что требует одобрения (MCP, оболочка);
+            # yolo одобряет, а --disallowed-tools проверяется раньше режима и остаётся в силе
+            self.setup.config.get("mode", "yolo") if self.full else "build",
             "--output-format",
             "stream-json" if self.full else "json",
             "--disallowed-tools",
@@ -541,6 +543,13 @@ class ZCodeAgent(HeadlessAgent):
 
     @staticmethod
     def _tool_call(event: dict) -> dict | None:
+        """Один вызов — одно событие tool.updated с kind=scheduled (уникальный toolCallId); отказ в разрешении
+        пишется в журнал отдельной строкой, чтобы ход без инструментов не выглядел рабочим."""
+        payload = event.get("payload") or {}
+        if event.get("type") == "tool.updated" and payload.get("kind") == "scheduled":
+            return {"name": payload.get("toolName", "?"), "input": payload.get("input")}
+        if event.get("type") == "permission.resolved" and payload.get("decision") == "deny":
+            return {"name": "permission.denied", "input": payload.get("reason")}
         return None
 
     def _summary(self, result: dict) -> AgentOutcome:
