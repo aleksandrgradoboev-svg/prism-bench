@@ -485,8 +485,9 @@ PRISM_REAL_DT=C:\prism-data\bases\<имя>.dt
 
 ```powershell
 docker compose run --rm harness-onec real-nav-src --name bp-index
+docker compose stop navigator          # сервер держит .db открытыми — индексатор их не перепишет
 docker compose run --rm navigator-index
-docker compose restart navigator
+docker compose up -d navigator
 ```
 
 `real-nav-src` разворачивает шаблон из DT (кэш тот же, что у `real-run`) и выгружает конфигурацию в
@@ -665,6 +666,7 @@ docker compose run --rm harness-onec check
 
 ```powershell
 docker compose run --rm harness-onec nav-src   # выгрузки конфигураций задач B/T → work/nav/src
+docker compose stop navigator                  # если запущен: держит .db открытыми
 docker compose run --rm navigator-index        # индексы → work/nav/idx/<задача>.db
 docker compose up -d navigator
 docker compose run --rm harness nav-parity     # навигатор отдаёт то же, что спек?
