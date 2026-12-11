@@ -47,11 +47,14 @@ class HeadlessAgent(AgentAdapter):
     entry_env = ""
     enforced_limits = ("wall_s",)
 
+    # свои скиллы продукта: по поставке, для сверки совпадения имён со слоем (каталог сессии не опрашивается)
+    builtin_skills: tuple[str, ...] = ()
+
     @classmethod
     def _full_env(cls, cfg: dict) -> bool:
         """Профиль «полная среда» (НАШЕ, 11.12.2026): навигатор, оболочка, файлы и слой скиллов — как у
         агента со своим сервером. Без него CLI сдаёт голый текст модуля (профиль этапа 10)."""
-        return False
+        return cfg.get("environment") == "full"
 
     @classmethod
     def _command(cls) -> list[str]:
@@ -90,6 +93,20 @@ class HeadlessAgent(AgentAdapter):
             "navigator": "none",
             "skills": "none",
             "limits_enforced": list(cls.enforced_limits),
+        } | (cls._full_identity(cfg) if cls._full_env(cfg) else {})
+
+    @classmethod
+    def _full_identity(cls, cfg: dict) -> dict:
+        from harness.navigators.registry import resolve_url
+
+        return {
+            "navigator": f"mcp:{cfg.get('navigator_name', 'gyrfalcon')}",
+            "navigator_url": resolve_url(cfg["navigator_url"]),
+            "skills": {
+                "names": list(cls.builtin_skills),
+                "count": None,
+                "source": f"поставка {cls.name}, каталог сессии не опрошен",
+            },
         }
 
     def prepare(self, setup: AgentSetup) -> None:
@@ -125,6 +142,19 @@ class HeadlessAgent(AgentAdapter):
         self.effort = setup.config.get("reasoning_effort") or access.reasoning_effort
         self.ca = os.getenv("PRISM_CA_BUNDLE") or known.get("PRISM_CA_BUNDLE")
         self.command = self._command()
+        cfg = setup.config
+        self.full = self._full_env(cfg)
+        if self.full:
+            from harness.navigators.registry import resolve_url
+
+            if not cfg.get("navigator_url"):
+                raise ValueError(
+                    f"{self.name}: полной среде нужен navigator_url в agents/<имя>.yaml"
+                )
+            self.navigator_url = resolve_url(cfg["navigator_url"])
+            self.hint = cfg.get("project_hint", "")
+            if setup.skills is not None and not (cfg.get("skills") or {}).get("target"):
+                raise ValueError("доставка скиллов: в agents/<имя>.yaml нужен skills.target")
 
     def start(self) -> None:
         self.temporary = TemporaryDirectory(prefix=f"prism-{self.name}-")
@@ -132,9 +162,32 @@ class HeadlessAgent(AgentAdapter):
         self.env = _env(self.root)
         self.workspace = self.root / "workspace"
         self.workspace.mkdir()
+        if self.full and self.setup.skills is not None:
+            self._skills_copy()
+
+    def _skills_copy(self) -> None:
+        """Слой скиллов — в родной корень скиллов проекта у продукта (skills.target относительно хода);
+        реестр проекта cc-1c-skills (v8path учебной платформы) — в корень хода, как у DoC&coD."""
+        layer = self.setup.skills
+        conf = self.setup.config.get("skills") or {}
+        dst = self.workspace / Path(*conf["target"].replace("\\", "/").strip("/").split("/"))
+        shutil.copytree(layer.dir, dst)
+        (dst / ".prism-skills.json").unlink(missing_ok=True)
+        seen = sorted(p.parent.name for p in dst.glob("*/SKILL.md"))
+        missing = sorted(set(layer.names) - set(seen))
+        if missing:
+            raise ValueError(
+                f"доставка скиллов: в каталоге хода нет {len(missing)} из {len(layer.names)} "
+                f"({', '.join(missing[:5])})"
+            )
+        if conf.get("v8_project"):
+            shutil.copyfile(conf["v8_project"], self.workspace / ".v8-project.json")
 
     def submit(self, task: AgentTask) -> None:
         self.prompt = "\n\n".join(part for part in (task.system, task.prompt) if part)
+        # B/T: проект навигатора называет пользователь — той же строкой, что у DoC&coD
+        if self.full and self.hint and self.setup.tools is not None:
+            self.prompt = f"{self.prompt}\n\n{self.hint.format(project=task.id)}"
 
     def _launch(self, budget: AgentBudget) -> tuple[list[str], str | None]:
         raise NotImplementedError
@@ -241,77 +294,20 @@ class DeepSeekHarnessAgent(HeadlessAgent):
         "tool-web",
     )
 
-    @classmethod
-    def _full_env(cls, cfg: dict) -> bool:
-        return cfg.get("environment") == "full"
+    builtin_skills = ("dsh-doc", "office", "office-docx", "office-pptx", "office-xlsx")
 
     @classmethod
-    def identity(cls, cfg: dict) -> dict:
-        ident = super().identity(cfg)
-        if cls._full_env(cfg):
-            from harness.navigators.registry import resolve_url
-
-            ident["navigator"] = f"mcp:{cfg.get('navigator_name', 'gyrfalcon')}"
-            ident["navigator_url"] = resolve_url(cfg["navigator_url"])
-            ident["disabled_plugins"] = list(cls._disabled(cfg))
-            ident["permission_mode"] = cfg.get("permission_mode", "workspace-write")
-            # Свои скиллы DSH (dsh-doc, office*) каталог отдаёт только модели внутри сессии — не перечислены;
-            # names по поставке, для сверки совпадения имён со слоем, count не измерен.
-            ident["skills"] = {
-                "names": ["dsh-doc", "office", "office-docx", "office-pptx", "office-xlsx"],
-                "count": None,
-                "source": "поставка dsh (SKILL.md в пакетах), каталог сессии не опрошен",
-            }
-        return ident
+    def _full_identity(cls, cfg: dict) -> dict:
+        return super()._full_identity(cfg) | {
+            "disabled_plugins": list(cls._disabled(cfg)),
+            "permission_mode": cfg.get("permission_mode", "workspace-write"),
+        }
 
     @classmethod
     def _disabled(cls, cfg: dict) -> tuple[str, ...]:
         if not cls._full_env(cfg):
             return cls.disabled_plugins
         return tuple(cfg.get("disabled_plugins") or cls.full_disabled_plugins)
-
-    def prepare(self, setup: AgentSetup) -> None:
-        super().prepare(setup)
-        cfg = setup.config
-        self.full = self._full_env(cfg)
-        if self.full:
-            from harness.navigators.registry import resolve_url
-
-            if not cfg.get("navigator_url"):
-                raise ValueError("dsh: полной среде нужен navigator_url в agents/<имя>.yaml")
-            self.navigator_url = resolve_url(cfg["navigator_url"])
-            self.hint = cfg.get("project_hint", "")
-            if setup.skills is not None and not (cfg.get("skills") or {}).get("target"):
-                raise ValueError("доставка скиллов: в agents/<имя>.yaml нужен skills.target")
-
-    def start(self) -> None:
-        super().start()
-        if self.full and self.setup.skills is not None:
-            self._skills_copy()
-
-    def _skills_copy(self) -> None:
-        """Слой скиллов — в каталог хода, родной корень DSH `<проект>/.dsh/skills` (dsh-skill-filesystem);
-        реестр проекта cc-1c-skills (v8path учебной платформы) — в корень хода, как у DoC&coD."""
-        layer = self.setup.skills
-        conf = self.setup.config.get("skills") or {}
-        dst = self.workspace / Path(*conf["target"].replace("\\", "/").strip("/").split("/"))
-        shutil.copytree(layer.dir, dst)
-        (dst / ".prism-skills.json").unlink(missing_ok=True)
-        seen = sorted(p.parent.name for p in dst.glob("*/SKILL.md"))
-        missing = sorted(set(layer.names) - set(seen))
-        if missing:
-            raise ValueError(
-                f"доставка скиллов: в каталоге хода нет {len(missing)} из {len(layer.names)} "
-                f"({', '.join(missing[:5])})"
-            )
-        if conf.get("v8_project"):
-            shutil.copyfile(conf["v8_project"], self.workspace / ".v8-project.json")
-
-    def submit(self, task: AgentTask) -> None:
-        super().submit(task)
-        # B/T: проект навигатора называет пользователь — той же строкой, что у DoC&coD
-        if self.full and self.hint and self.setup.tools is not None:
-            self.prompt = f"{self.prompt}\n\n{self.hint.format(project=task.id)}"
 
     def _launch(self, budget: AgentBudget) -> tuple[list[str], str]:
         self.env["DSH_HOME"] = str(self.root / "home")
@@ -427,6 +423,8 @@ class ZCodeAgent(HeadlessAgent):
         "ListSavedWorkflows ListModels"
     )
     prompt_prefix = "Рабочий каталог пуст. Сразу верните готовый модуль текстом по условию ниже."
+    # Полная среда: запрещено только уводящее наружу и то, что ждёт человека (headless — ответить некому).
+    full_denied_tools = "WebSearch WebFetch AskUserQuestion EnterPlanMode ExitPlanMode"
 
     def _launch(self, budget: AgentBudget) -> tuple[list[str], None]:
         home = self.root / "home"
@@ -472,33 +470,80 @@ class ZCodeAgent(HeadlessAgent):
         self.env["ZCODE_PERSONAL_PROVIDER_CONFIG_FILE"] = str(path)
         config = home / ".zcode/cli/config.json"
         config.parent.mkdir(parents=True)
-        config.write_text(
-            json.dumps(
-                {
-                    "features": dict(mcp=False, subagent=False, memory=False, skill=False),
-                    "memory": {"use": False},
-                    "plugins": {"enabled": False},
-                    "skills": {"enabled": False},
-                    "hooks": {"enabled": False},
-                }
-            ),
-            encoding="utf-8",
-        )
+        if self.full:
+            # навигатор стенда — MCP-клиентом самого ZCode; скиллы — из <ход>/.zcode/skills (skills.target)
+            settings = {
+                "features": dict(mcp=True, subagent=True, memory=False, skill=True),
+                "memory": {"use": False},
+                "plugins": {"enabled": False},
+                "hooks": {"enabled": False},
+                "mcp": {
+                    "servers": {
+                        self.setup.config.get("navigator_name", "gyrfalcon"): {
+                            "type": "http",
+                            "url": self.navigator_url,
+                        }
+                    }
+                },
+            }
+        else:
+            settings = {
+                "features": dict(mcp=False, subagent=False, memory=False, skill=False),
+                "memory": {"use": False},
+                "plugins": {"enabled": False},
+                "skills": {"enabled": False},
+                "hooks": {"enabled": False},
+            }
+        config.write_text(json.dumps(settings), encoding="utf-8")
         return [
             "--prompt",
-            f"{self.prompt_prefix}\n\n{self.prompt}",
+            self.prompt if self.full else f"{self.prompt_prefix}\n\n{self.prompt}",
             "--cwd",
             str(self.workspace),
             "--mode",
             "build",
             "--output-format",
-            "json",
+            "stream-json" if self.full else "json",
             "--disallowed-tools",
-            self.denied_tools,
+            self.full_denied_tools if self.full else self.denied_tools,
+            *(["--no-browser"] if self.full else []),
         ], None
 
     def _result(self, stdout: str) -> AgentOutcome:
-        result = json.loads(stdout)
+        if getattr(self, "full", False):
+            return self._stream_result(stdout)
+        return self._summary(json.loads(stdout))
+
+    def _stream_result(self, stdout: str) -> AgentOutcome:
+        events = []
+        for line in stdout.splitlines():
+            try:
+                events.append(json.loads(line))
+            except ValueError:
+                continue
+        dump = os.getenv("PRISM_ZCODE_EVENTS_DUMP")
+        if dump:
+            Path(dump).mkdir(parents=True, exist_ok=True)
+            (Path(dump) / f"{self.workspace.parent.name}.jsonl").write_text(
+                stdout, encoding="utf-8"
+            )
+        summary = [e for e in events if isinstance(e, dict) and "response" in e and "usage" in e]
+        if not summary:
+            raise ValueError("в потоке событий нет итоговой сводки ответа")
+        outcome = self._summary(summary[-1])
+        outcome.journal = [
+            [call["name"], call.get("input")]
+            for call in (self._tool_call(e) for e in events)
+            if call
+        ]
+        outcome.tool_calls = len(outcome.journal)
+        return outcome
+
+    @staticmethod
+    def _tool_call(event: dict) -> dict | None:
+        return None
+
+    def _summary(self, result: dict) -> AgentOutcome:
         if not result.get("response"):
             raise ValueError("в результате CLI отсутствует текст ответа")
         usage = result.get("usage") or {}

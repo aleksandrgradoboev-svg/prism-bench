@@ -1,0 +1,20 @@
+# ZCode в полной среде (НАШЕ, 11.12.2026) — для сравнения харнессов на равных с DoC&coD и DSH:
+# тот же навигатор стенда (gyrfalcon, MCP-клиентом самого ZCode), оболочка и файлы в каталоге хода, тот же
+# слой скиллов манифеста, то же время на ход. Отличается только харнесс. Голый профиль этапа 10 — agents/zcode.yaml.
+# Исполняется в сервисе harness-cli (образ поверх учебной платформы + PowerShell 7: скрипты скиллов зовут 1cv8t).
+name: zcode-full
+adapter: harness.agents.headless:ZCodeAgent
+environment: full
+navigator_name: gyrfalcon
+navigator_url: env:PRISM_NAVIGATOR_URL|http://navigator:8788/mcp
+project_hint: >-
+  Конфигурация 1С этой задачи — проект «{project}» в навигаторе gyrfalcon (параметр project его инструментов).
+skills:
+  # родной корень скиллов проекта у ZCode: <проект>/.zcode/skills
+  target: .zcode\skills
+  # реестр проекта cc-1c-skills: v8path учебной платформы (пишется при сборке образа, docker/cli/Dockerfile)
+  v8_project: C:\cli\v8-project.json
+budget:
+  wall_s: 600
+  max_turns: 0
+  max_tool_calls: 0
