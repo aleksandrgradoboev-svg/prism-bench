@@ -1,0 +1,15 @@
+# Равная среда (11.12.2026): одна модель, навигатор gyrfalcon стенда, слой наших 1С-скиллов, оболочка и файлы
+# в каталоге хода, 600 с на ход. Пара glm53flash-gyrfalcon-ours-docicod / -ours-dsh отличается только харнессом.
+# Запуск: сервис harness.
+model: glm53_flash_litellm
+navigator: gyrfalcon
+edition: agent
+agent: docicod
+skills:
+  # снимок .agents/skills контура @ ec3102d (81 доработанный донорский cc-1c-skills w-2026-11-08 + gyrfalcon);
+  # внутренний репозиторий стенду недоступен — бандл кладётся в work/skills/src (вне git)
+  repo: C:/prism/work/skills/src/contour-1c-skills.bundle
+  commit: 23d8437a2df83a80621a2033c32308a2319faaad
+  path: skills
+  mode: full
+rules: null
