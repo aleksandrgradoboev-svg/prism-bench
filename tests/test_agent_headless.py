@@ -176,3 +176,38 @@ def test_real_generation_copies_xml_and_uses_only_model_module(tmp_path, monkeyp
     ) == "Функция Test() Экспорт\nКонецФункции\n"
     assert (candidate / "Configuration.xml").read_text(encoding="utf-8") == "<config/>"
     assert (template / module).read_text(encoding="utf-8") == "эталон"
+
+
+def test_zcode_full_stream_journal_and_denials():
+    agent = ZCodeAgent()
+    agent.full = True
+    agent.workspace = Path("x/workspace")
+    lines = [
+        {
+            "type": "tool.updated",
+            "payload": {
+                "kind": "scheduled",
+                "toolCallId": "1",
+                "toolName": "mcp__gyrfalcon__find",
+                "input": {"project": "B12"},
+            },
+        },
+        {
+            "type": "tool.updated",
+            "payload": {"kind": "started", "toolCallId": "1", "toolName": "mcp__gyrfalcon__find"},
+        },
+        {"type": "permission.resolved", "payload": {"decision": "deny", "reason": "no client"}},
+        {"type": "permission.resolved", "payload": {"decision": "allow"}},
+        {
+            "type": "result",
+            "response": "модуль",
+            "usage": {"inputTokens": 10, "outputTokens": 2, "modelRequestCount": 3},
+        },
+    ]
+    out = agent._result("\n".join(json.dumps(x) for x in lines) + "\nне json\n")
+    assert out.answer == "модуль"
+    assert out.journal == [
+        ["mcp__gyrfalcon__find", {"project": "B12"}],
+        ["permission.denied", "no client"],
+    ]
+    assert out.tool_calls == 2 and out.turns == 3
