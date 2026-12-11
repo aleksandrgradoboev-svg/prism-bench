@@ -1,4 +1,5 @@
-# escape=`n# Образ внешних CLI-агентов (НАШЕ, 11.12.2026): харнесс поверх учебной платформы + PowerShell 7 —
+# escape=`
+# Образ внешних CLI-агентов (НАШЕ, 11.12.2026): харнесс поверх учебной платформы + PowerShell 7 —
 # та же среда исполнения, что у agent-docicod (docker/docicod/Dockerfile): скрипты скиллов слоя зовут
 # 1cv8t.exe и pwsh. Сами CLI в образ не входят — их runtime монтируется томом (work/agent-runtimes).
 #   docker compose build harness-onec harness-cli
