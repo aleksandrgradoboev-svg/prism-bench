@@ -35,7 +35,15 @@ import uuid
 
 import requests
 
-from .base import AgentAdapter, AgentBudget, AgentOutcome, AgentTask
+from .base import (
+    COLLECT_MAX_BYTES,
+    COLLECT_MAX_FILES,
+    AgentAdapter,
+    AgentBudget,
+    AgentOutcome,
+    AgentTask,
+    safe_relpath,
+)
 
 POLL_S = 2.0
 START_GRACE_S = (
@@ -132,8 +140,10 @@ class OpencodeAgent(AgentAdapter):
             "POST", "/session", {"title": f"prism {task.id}"}, timeout=self.setup_timeout
         )["id"]
         text = f"{task.system}\n\n---\n\n{task.prompt}" if task.system else task.prompt
-        if self.hint and self.setup.tools is not None:  # B/T: навигатор стенда, проект = id задачи
-            text = f"{text}\n\n{self.hint.format(project=task.id)}"
+        if (
+            self.hint and self.setup.tools is not None
+        ):  # навигатор стенда: B/T — id задачи, реалистичный — база
+            text = f"{text}\n\n{self.hint.format(project=task.project or task.id)}"
         body: dict = {"parts": [{"type": "text", "text": text}]}
         if self.mode:
             body["agent"] = self.mode
@@ -221,9 +231,61 @@ class OpencodeAgent(AgentAdapter):
             if down:
                 out.invalid = True
                 out.error = f"{self.name}: навигатор отключился во время хода ({_fmt_mcp(down)})"
+        if not out.invalid and self.task.collect:
+            self._collect_files(self.task.collect)
         if not out.stopped_by:
             out.stopped_by = "error" if out.invalid else "answer"
         return out
+
+    # ── реалистичный трек: сдача файлами ────────────────────────────────────
+    def _collect_files(self, collect: str) -> None:
+        """Дерево `<ход>\\<collect>` → outcome.files через файловый API сервера (GET /file, /file/content;
+        проверено по сборке opencode DoC&coD 2.1.44). Каталог хода живёт в контейнере продукта — общего
+        тома с харнессом нет и не нужно. Сначала опрашивается корень хода: его отказ — сбой стенда, а
+        отсутствие каталога сдачи в нём — ответ агента («не сдал»)."""
+        rel = safe_relpath(collect)
+        if rel is None:
+            raise OpencodeError(f"каталог сдачи вне каталога хода: {collect!r}")
+        out = self.out
+        parent = ""
+        for part in rel.split("/"):  # каждый уровень пути сдачи — в листинге родителя
+            nodes = self._call("GET", "/file", params={"path": parent}, timeout=self.setup_timeout)
+            if not any(
+                isinstance(n, dict) and n.get("type") == "directory" and n.get("name") == part
+                for n in nodes or []
+            ):
+                return
+            parent = f"{parent}/{part}" if parent else part
+        total, stack = 0, [rel]
+        while stack:
+            cur = stack.pop()
+            nodes = (
+                self._call("GET", "/file", params={"path": cur}, timeout=self.setup_timeout) or []
+            )
+            for n in sorted(nodes, key=lambda n: str(n.get("name", ""))):
+                path = f"{cur}/{n.get('name', '')}"
+                if n.get("type") == "directory":
+                    stack.append(path)
+                    continue
+                name = path[len(rel) + 1 :]
+                if len(out.files) >= COLLECT_MAX_FILES:
+                    out.files_skipped.append(f"{name} (предел сдачи)")
+                    continue
+                body = (
+                    self._call(
+                        "GET", "/file/content", params={"path": path}, timeout=self.setup_timeout
+                    )
+                    or {}
+                )
+                text = body.get("content")
+                if body.get("type") != "text" or body.get("encoding") or not isinstance(text, str):
+                    out.files_skipped.append(f"{name} (не текст UTF-8)")
+                    continue
+                total += len(text.encode("utf-8"))
+                if total > COLLECT_MAX_BYTES:
+                    out.files_skipped.append(f"{name} (предел сдачи)")
+                    continue
+                out.files[name] = text
 
     def teardown(self) -> None:
         if not self.directory:

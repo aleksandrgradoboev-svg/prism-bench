@@ -440,6 +440,34 @@ docker compose run --rm -e LITELLM_API_KEY harness-cli real-generate --agent zco
 или сбое поставщика остаются ответ и диагностика прогона. Для новой версии CLI замените её каталог и
 повторите проверку. Сборка общего образа Призмы при замене runtime не требуется.
 
+#### Реалистичный трек в полной среде
+
+Голый профиль подходит только для задач «Код»: ответ — один общий модуль. В остальных видах работ
+(метаданные, формы, печать, СКД, права) сдаётся дерево расширения. Для них, и для сравнения харнессов
+на равных, испытуемого задаёт манифест полной среды:
+
+```powershell
+docker compose run --rm harness-cli real-generate --subject subjects/glm53flash-gyrfalcon-ours-docicod.yaml --project bp-index --task C:/input/task.md --out C:/output/docicod
+docker compose run --rm harness-cli real-generate --subject subjects/glm53flash-gyrfalcon-ours-dsh.yaml --project bp-index --task C:/input/task.md --out C:/output/dsh
+docker compose run --rm harness-cli real-generate --subject subjects/glm53flash-gyrfalcon-ours-zcode.yaml --project bp-index --task C:/input/task.md --out C:/output/zcode
+```
+
+- Модель, агент, навигатор и слой скиллов берутся из манифеста, отпечаток испытуемого считается так же,
+  как в экспериментах A/B/T. Флаги `--agent`, `--model` и `--template` с `--subject` не сочетаются.
+- `--project` — проект базы задачи в навигаторе (индекс БП), а не id задачи. Агенту он называется той же
+  строкой подсказки, что в B/T. Навигатор манифеста должен быть MCP: спек синтетической задачи базы не знает.
+  До хода призма спрашивает навигатор, есть ли проект и не пуст ли индекс (`navigators/probes/<навигатор>.yaml`):
+  нет — ход не начинается, иначе агент работал бы вслепую, а ход засчитался бы годным. Проба отпечатка
+  навигатора идёт на том же проекте.
+- Агент собирает исходники расширения сам и кладёт их в каталог хода `candidate/` (`Configuration.xml`
+  в корне). Адаптер забирает дерево до уборки хода: у DSH и ZCode — с диска, у DoC&coD — файловым API
+  сервера opencode (`GET /file`, `GET /file/content`). Сдаются только текстовые файлы UTF-8, остальное
+  перечисляется в `candidate_skipped`.
+- Статус в `generation.json`: `ready` — расширение сдано, `no_candidate` — каталога или
+  `Configuration.xml` нет (ответ агента, оценивается как есть), `stand_error` — сбой стенда или
+  провайдера (ход перезапускается). Дальше — `prism real-run --candidate <out>/candidate --generation
+  <out>/generation.json`, как для голого профиля.
+
 ### 4.5. Слой скиллов
 
 ```yaml

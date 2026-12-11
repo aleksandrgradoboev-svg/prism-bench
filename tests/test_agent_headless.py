@@ -211,3 +211,226 @@ def test_zcode_full_stream_journal_and_denials():
         ["permission.denied", "no client"],
     ]
     assert out.tool_calls == 2 and out.turns == 3
+
+
+# ── реалистичный трек в полной среде (11.12.2026) ────────────────────────────
+def test_full_headless_collects_candidate_tree_and_names_base_project(tmp_path):
+    from harness.agents.base import AgentTask
+
+    agent = ZCodeAgent()
+    agent.full, agent.hint, agent.workspace = True, "проект «{project}»", tmp_path
+    agent.setup = type("S", (), {"tools": object()})()
+    task = AgentTask(id="4.1", category="real", prompt="Форма", project="bp30", collect="candidate")
+    agent.submit(task)
+    assert agent.prompt.endswith("проект «bp30»")
+    cand = tmp_path / "candidate"
+    (cand / "Catalogs").mkdir(parents=True)
+    (cand / "Configuration.xml").write_text("<cfg/>", encoding="utf-8")
+    (cand / "Catalogs" / "Склады.xml").write_text("<cat/>", encoding="utf-8")
+    (cand / "pic.png").write_bytes(b"\x89PNG\xff\xfe")
+    (tmp_path / "notes.md").write_text("вне сдачи", encoding="utf-8")
+    agent.outcome = AgentOutcome(answer="готово")
+    out = agent.collect()
+    assert out.files == {"Configuration.xml": "<cfg/>", "Catalogs/Склады.xml": "<cat/>"}
+    assert out.files_skipped == ["pic.png (не текст UTF-8)"]
+
+
+def test_bare_headless_refuses_file_delivery():
+    import pytest
+
+    from harness.agents.base import AgentTask
+
+    agent = DeepSeekHarnessAgent()
+    agent.full = False
+    with pytest.raises(ValueError, match="полной среды"):
+        agent.submit(AgentTask(id="2.1", category="real", prompt="x", collect="candidate"))
+
+
+def test_safe_relpath_keeps_inside():
+    from harness.agents.base import safe_relpath
+
+    assert safe_relpath("candidate") == "candidate"
+    assert safe_relpath("a\\b/./c") == "a/b/c"
+    assert safe_relpath("../x") is None
+    assert safe_relpath("C:/x") is None
+    assert safe_relpath("") is None
+
+
+def _fake_subject(monkeypatch, files, *, invalid=False):
+    from harness import subject as subj
+    from harness.navigators import registry as nav_registry
+
+    started = []
+
+    def fake_run(agent, setup, task, budget):
+        started.append((setup, task))
+        return AgentOutcome(answer="сделано", files=files, invalid=invalid)
+
+    closed = []
+
+    class Prov:
+        def close(self):
+            closed.append(True)
+
+    monkeypatch.setattr(real_task, "run_agent", fake_run)
+    monkeypatch.setattr(real_task.registry, "identity", lambda _: {"version": "test"})
+    monkeypatch.setattr(real_task.registry, "make_agent", lambda cfg: object())
+    monkeypatch.setattr(subj, "navigator_identity", lambda nav: {"name": nav["name"]})
+    monkeypatch.setattr(nav_registry, "make_provider", lambda nav, proj, spec: Prov())
+    monkeypatch.setattr(real_task, "_check_project", lambda nav, proj: None)
+    return started, closed
+
+
+SUBJECT = "subjects/glm53flash-gyrfalcon-ours-zcode.yaml"
+
+
+def test_full_generation_writes_extension_tree_and_fingerprint(tmp_path, monkeypatch):
+    from harness.execute.onec.realistic import tree_sha256
+
+    case = tmp_path / "task.md"
+    case.write_text("Заявка 2.1", encoding="utf-8")
+    files = {
+        "Configuration.xml": "<Configuration><Properties><Name>ПризмаМета</Name></Properties>"
+        "</Configuration>",
+        "Catalogs/Валюты.xml": "<cat/>",
+        "../escape.xml": "<x/>",
+        "catalogs/валюты.xml": "<дубль/>",
+    }
+    started, closed = _fake_subject(monkeypatch, files)
+    monkeypatch.setattr(real_task, "_materialize_skills", lambda m, cfg, ident: (None, None))
+    out = tmp_path / "out"
+    assert real_task.generate_candidate(case, out, subject=SUBJECT, project="bp30")
+    setup, task = started[0]
+    assert task.project == "bp30" and task.collect == "candidate" and task.prompt == "Заявка 2.1"
+    assert setup.tools is not None and setup.navigator["name"] == "gyrfalcon"
+    assert closed == [True]
+    report = json.loads((out / "generation.json").read_text(encoding="utf-8"))
+    assert report["status"] == "ready" and report["extension"] == "ПризмаМета"
+    assert report["navigator_project"] == "bp30" and len(report["subject_fingerprint"]) > 0
+    assert report["candidate_skipped"] == [
+        "../escape.xml (путь вне каталога)",
+        "catalogs/валюты.xml (совпадает с другим файлом без учёта регистра)",
+    ]
+    assert (out / "candidate/Catalogs/Валюты.xml").read_text(encoding="utf-8") == "<cat/>"
+    assert report["candidate_sha256"] == tree_sha256(out / "candidate")
+    assert not (tmp_path / "escape.xml").exists()
+    # поля, которые читает real-run --generation
+    assert {"identity", "requested_model", "budget", "task_sha256"} <= set(report)
+
+
+def test_full_generation_without_configuration_is_no_candidate(tmp_path, monkeypatch):
+    case = tmp_path / "task.md"
+    case.write_text("Заявка", encoding="utf-8")
+    _fake_subject(monkeypatch, {"Catalogs/Валюты.xml": "<cat/>"})
+    monkeypatch.setattr(real_task, "_materialize_skills", lambda m, cfg, ident: (None, None))
+    out = tmp_path / "out"
+    assert not real_task.generate_candidate(case, out, subject=SUBJECT, project="bp30")
+    report = json.loads((out / "generation.json").read_text(encoding="utf-8"))
+    assert report["status"] == "no_candidate" and report["candidate_sha256"] is None
+
+
+def test_full_generation_stand_failure_is_stand_error(tmp_path, monkeypatch):
+    case = tmp_path / "task.md"
+    case.write_text("Заявка", encoding="utf-8")
+    _fake_subject(monkeypatch, {}, invalid=True)
+    monkeypatch.setattr(real_task, "_materialize_skills", lambda m, cfg, ident: (None, None))
+    out = tmp_path / "out"
+    assert not real_task.generate_candidate(case, out, subject=SUBJECT, project="bp30")
+    report = json.loads((out / "generation.json").read_text(encoding="utf-8"))
+    assert report["status"] == "stand_error"
+
+
+def test_full_generation_refuses_spec_navigator(tmp_path):
+    import pytest
+
+    case = tmp_path / "task.md"
+    case.write_text("Заявка", encoding="utf-8")
+    manifest = tmp_path / "spec-agent.yaml"
+    manifest.write_text(
+        "model: glm53_flash_litellm\nnavigator: spec\nedition: agent\nagent: zcode-full\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="MCP-навигатор"):
+        real_task.generate_candidate(case, tmp_path / "out", subject=manifest, project="bp30")
+    assert not (tmp_path / "out").exists()
+
+
+def test_cli_real_generate_profiles_do_not_mix(tmp_path):
+    import argparse
+
+    from harness.cli import cmd_real_generate
+
+    def ns(**kw):
+        base = dict(task=tmp_path / "t.md", out=tmp_path / "o", subject=None, project=None)
+        base.update(template=None, agent=None, model=None)
+        base.update(kw)
+        return argparse.Namespace(**base)
+
+    assert cmd_real_generate(ns(subject=SUBJECT, agent="dsh", project="bp30")) == 2
+    assert cmd_real_generate(ns(subject=SUBJECT)) == 2  # без --project
+    assert cmd_real_generate(ns(agent="dsh", model="glm53_flash_litellm")) == 2  # без шаблона
+    assert not (tmp_path / "o").exists()
+
+
+class _Client:
+    reply = (
+        '{"columns":["project","modules"],"rows":[["B12",3],["bp-index",18230],["empty",0]]}',
+        False,
+    )
+
+    def __init__(self, url, timeout=60):
+        pass
+
+    def call_tool(self, name, arguments):
+        assert name == "list_projects"
+        return self.reply
+
+    def close(self):
+        pass
+
+
+def test_project_check_requires_existing_nonempty_index(monkeypatch):
+    import pytest
+
+    from harness.navigators import mcp
+
+    monkeypatch.setattr(mcp, "McpClient", _Client)
+    nav = {"name": "gyrfalcon", "url": "http://nav/mcp"}
+    real_task._check_project(nav, "bp-index")
+    with pytest.raises(ValueError, match="нет проекта 'bp30'"):
+        real_task._check_project(nav, "bp30")
+    with pytest.raises(ValueError, match="пуст"):
+        real_task._check_project(nav, "empty")
+    with pytest.raises(ValueError, match="navigators/probes/чужой.yaml"):
+        real_task._check_project({"name": "чужой", "url": "x"}, "bp-index")
+
+
+def test_identity_probe_runs_on_task_project_without_touching_registry():
+    from harness.navigators import registry as nav_registry
+
+    nav = nav_registry.load("gyrfalcon")
+    moved = real_task._probe_on_project(nav, "bp-index")
+    assert moved["identity_probe"]["arguments"]["project"] == "bp-index"
+    assert nav["identity_probe"]["arguments"]["project"] == "B12"
+
+
+def test_read_tree_skips_links_out_of_delivery(tmp_path):
+    import os
+
+    import pytest
+
+    from harness.agents.base import read_tree
+
+    secret = tmp_path / "secret.env"
+    secret.write_text("KEY=1", encoding="utf-8")
+    cand = tmp_path / "candidate"
+    cand.mkdir()
+    (cand / "Configuration.xml").write_text("<cfg/>", encoding="utf-8")
+    try:
+        os.symlink(secret, cand / "leak.xml")
+    except OSError:
+        pytest.skip("символические ссылки недоступны без прав")
+    out = AgentOutcome()
+    read_tree(cand, out)
+    assert out.files == {"Configuration.xml": "<cfg/>"}
+    assert out.files_skipped == ["leak.xml (ссылка)"]

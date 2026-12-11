@@ -55,6 +55,10 @@ class AgentTask(BaseModel):
     system: str = ""  # рамка: системный промпт категории + надстройка агента
     seed: int | None = None
     temperature: float = 0.0
+    # Реалистичный трек (НАШЕ, 11.12.2026): проект навигатора называется не по id задачи (одна база БП
+    # на все задачи), и ответ — дерево файлов в каталоге хода, а не текст. Пусто — как прежде.
+    project: str = ""  # имя проекта навигатора в подсказке; пусто — id задачи (B/T)
+    collect: str = ""  # каталог хода (относительно корня), файлы которого адаптер сдаёт в files
 
 
 class AgentSetup(BaseModel):
@@ -84,6 +88,8 @@ class AgentOutcome(BaseModel):
 
     answer: str = ""
     files: dict[str, str] = Field(default_factory=dict)  # изменённые файлы: путь → содержимое
+    # файлы каталога сдачи, не взятые в files (не текст UTF-8, сверх предела) — ответ агента, не сбой
+    files_skipped: list[str] = Field(default_factory=list)
     journal: list[list] = Field(default_factory=list)  # [имя инструмента, аргументы]
     turns: int = 0
     tool_calls: int = 0
@@ -144,6 +150,46 @@ class AgentAdapter(ABC):
 
     def teardown(self) -> None:  # noqa: B027
         """Погасить и вычистить следы. Агенту в процессе харнесса вычищать нечего."""
+
+
+# Предел сдачи файлов (реалистичный трек): эталоны 35 задач — до 40 файлов и нескольких сотен КБ на задачу.
+COLLECT_MAX_FILES = 2000
+COLLECT_MAX_BYTES = 32 * 1024 * 1024
+
+
+def safe_relpath(path: str) -> str | None:
+    """Относительный путь внутри каталога сдачи в виде a/b/c; None — путь уводит наружу."""
+    parts = [p for p in path.replace("\\", "/").split("/") if p not in ("", ".")]
+    if not parts or ".." in parts or ":" in parts[0]:
+        return None
+    return "/".join(parts)
+
+
+def read_tree(root, outcome: AgentOutcome) -> None:
+    """Файлы каталога сдачи → outcome.files (текст UTF-8); прочее — в files_skipped. Нет каталога —
+    нет сдачи, это ответ агента, а не сбой стенда."""
+    from pathlib import Path
+
+    root = Path(root)
+    if root.is_symlink() or not root.is_dir():
+        return
+    base = root.resolve()
+    total = 0
+    for f in sorted(p for p in root.rglob("*") if p.is_file() or p.is_symlink()):
+        rel = f.relative_to(root).as_posix()
+        # ссылка или переход наружу каталога сдачи — не сдача: чужой файл в ответ не берём
+        if f.is_symlink() or not f.resolve().is_relative_to(base):
+            outcome.files_skipped.append(f"{rel} (ссылка)")
+            continue
+        data = f.read_bytes()
+        total += len(data)
+        if len(outcome.files) >= COLLECT_MAX_FILES or total > COLLECT_MAX_BYTES:
+            outcome.files_skipped.append(f"{rel} (предел сдачи)")
+            continue
+        try:
+            outcome.files[rel] = data.decode("utf-8")
+        except UnicodeDecodeError:
+            outcome.files_skipped.append(f"{rel} (не текст UTF-8)")
 
 
 def run_agent(

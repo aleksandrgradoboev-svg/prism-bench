@@ -98,8 +98,11 @@ class Fake:
         mcp="connected",
         heal=True,
         mcp_after=None,
+        files=None,
     ):
         self.messages, self.busy, self.ask = messages, busy, ask
+        # файлы каталога хода для GET /file и /file/content: путь a/b → текст (None — двоичный)
+        self.files = files or {}
         # навигатор агента в каталоге хода: статус до вопроса; heal — переподключение помогает;
         # mcp_after — статус после вопроса (навигатор отвалился посреди хода)
         self.mcp, self.heal, self.mcp_after = mcp, heal, mcp_after
@@ -178,6 +181,28 @@ class Fake:
                             }
                         ]
                     return self._send(200, {"location": {}, "data": data})
+                if path == "/file":
+                    base = q.get("path", "").strip("/")
+                    pre = f"{base}/" if base else ""
+                    kids: dict[str, str] = {}
+                    for rel in fake.files:
+                        if rel.startswith(pre):
+                            head, _, rest = rel[len(pre) :].partition("/")
+                            kids[head] = "directory" if rest else "file"
+                    if base and not kids:
+                        return self._send(404, {"error": "ENOENT"})
+                    nodes = [
+                        {"name": k, "path": pre + k, "absolute": "", "type": t, "ignored": False}
+                        for k, t in kids.items()
+                    ]
+                    return self._send(200, nodes)
+                if path == "/file/content":
+                    text = fake.files.get(q.get("path", ""), "")
+                    if text is None:
+                        return self._send(
+                            200, {"type": "binary", "content": "", "encoding": "base64"}
+                        )
+                    return self._send(200, {"type": "text", "content": text})
                 if path == "/session/ses1/message":
                     return self._send(200, fake.messages if fake.prompted else [])
                 return self._send(404, {"error": "нет"})
@@ -477,3 +502,63 @@ def test_mcp_not_checked_without_navigator():
     f = Fake(mcp="failed", heal=False)
     out = run_agent(OpencodeAgent(), _setup(f.url, tools=False), TASK, AgentBudget(wall_s=30))
     assert not out.invalid and not [c for c in f.calls if c[1] == "/mcp"]
+
+
+# ── реалистичный трек: проект базы и сдача файлами (11.12.2026) ───────────────
+REAL = AgentTask(
+    id="2.1",
+    category="real",
+    prompt="Добавьте реквизит",
+    system="Рамка",
+    project="bp30",
+    collect="candidate",
+)
+
+
+def test_real_task_names_base_project_and_collects_candidate_tree():
+    f = Fake(
+        files={
+            "candidate/Configuration.xml": "<cfg/>",
+            "candidate/Catalogs/Валюты.xml": "<cat/>",
+            "candidate/Catalogs/Валюты/Ext/ObjectModule.bsl": "Процедура А()\nКонецПроцедуры",
+            "candidate/pic.png": None,
+            ".docicod/skills/x/SKILL.md": "скилл",
+        }
+    )
+    out = run_agent(OpencodeAgent(), _setup(f.url), REAL, AgentBudget(wall_s=30))
+    assert not out.invalid
+    text = f.body("/session/ses1/prompt_async")["parts"][0]["text"]
+    assert "проект «bp30» в навигаторе gyrfalcon" in text and "«2.1»" not in text
+    assert out.files == {
+        "Configuration.xml": "<cfg/>",
+        "Catalogs/Валюты.xml": "<cat/>",
+        "Catalogs/Валюты/Ext/ObjectModule.bsl": "Процедура А()\nКонецПроцедуры",
+    }
+    assert out.files_skipped == ["pic.png (не текст UTF-8)"]
+    # файлы читаются в каталоге хода, до teardown
+    q = f.query("GET", "/file/content")
+    assert q["directory"].startswith("C:\\run\\ws\\2.1-")
+    order = [p for _, p, _, _ in f.calls]
+    assert max(i for i, p in enumerate(order) if p == "/file/content") < order.index(
+        "/instance/dispose"
+    )
+
+
+def test_real_task_without_candidate_dir_is_answer_not_stand_error():
+    f = Fake(files={"notes.md": "пусто"})
+    out = run_agent(OpencodeAgent(), _setup(f.url), REAL, AgentBudget(wall_s=30))
+    assert not out.invalid and out.files == {} and out.files_skipped == []
+
+
+def test_collect_dir_outside_run_dir_is_refused():
+    f = Fake()
+    bad = REAL.model_copy(update={"collect": "../чужое"})
+    out = run_agent(OpencodeAgent(), _setup(f.url), bad, AgentBudget(wall_s=30))
+    assert out.invalid and "вне каталога хода" in (out.error or "")
+
+
+def test_nested_collect_dir_missing_is_answer_not_stand_error():
+    f = Fake(files={"out/readme.md": "x"})
+    nested = REAL.model_copy(update={"collect": "out/candidate"})
+    out = run_agent(OpencodeAgent(), _setup(f.url), nested, AgentBudget(wall_s=30))
+    assert not out.invalid and out.files == {}
