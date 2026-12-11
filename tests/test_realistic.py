@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -242,3 +243,43 @@ def test_etalon_key_moves_with_every_input(tmp_path):
     assert rl.etalon_key(rl.BaseTemplate(tmp_path, "b" * 64, base.platform), et, TESTS) != k
     (et / "CommonModules" / "М" / "Ext" / "Module.bsl").write_text("// правка", encoding="utf-8")
     assert rl.etalon_key(base, et, TESTS) != k
+
+
+# ── выгрузка базы реалистичного трека для навигатора (11.12.2026) ─────────────
+def test_dump_config_sources_marks_complete_dump(tmp_path, monkeypatch):
+    def step(exe, args, log, timeout=0):
+        assert args[:5] == ["DESIGNER", "/F", str(tmp_path / "ib"), "/N", rl.USER]
+        dump = Path(args[args.index("/DumpConfigToFiles") + 1])
+        (dump / "Configuration.xml").write_text("<cfg/>", encoding="utf-8")
+        (dump / "CommonModules" / "А" / "Ext").mkdir(parents=True)
+        (dump / "CommonModules" / "А" / "Ext" / "Module.bsl").write_text("", encoding="utf-8")
+        return True, ""
+
+    monkeypatch.setattr(lr, "_step", step)
+    base = rl.BaseTemplate(ib=tmp_path / "ib", dt_sha256="d" * 64, platform="8.5.4.2072")
+    dest = tmp_path / "nav" / "real" / "bp-index"
+    dest.mkdir(parents=True)
+    (dest / "stale.xml").write_text("старое", encoding="utf-8")
+    mark = rl.dump_config_sources(base, dest, Path("1cv8t.exe"))
+    assert mark == {"dt_sha256": "d" * 64, "platform": "8.5.4.2072", "modules": 1}
+    assert json.loads((dest / "source.json").read_text(encoding="utf-8")) == mark
+    assert not (dest / "stale.xml").exists()
+
+
+@pytest.mark.parametrize("ok", [False, True])
+def test_failed_or_empty_dump_leaves_no_mark(tmp_path, monkeypatch, ok):
+    monkeypatch.setattr(lr, "_step", lambda exe, args, log, timeout=0: (ok, "Ошибка"))
+    base = rl.BaseTemplate(ib=tmp_path / "ib", dt_sha256="d" * 64, platform="8.5.4.2072")
+    dest = tmp_path / "real" / "bp-index"
+    with pytest.raises(RuntimeError):
+        rl.dump_config_sources(base, dest, Path("1cv8t.exe"))
+    assert not (dest / "source.json").exists()
+
+
+def test_real_nav_src_refuses_bad_name_and_missing_dt(monkeypatch):
+    import argparse
+
+    from harness.cli import cmd_real_nav_src
+
+    assert cmd_real_nav_src(argparse.Namespace(dt="x.dt", name="../bp")) == 2
+    assert cmd_real_nav_src(argparse.Namespace(dt=None, name="bp-index")) == 2

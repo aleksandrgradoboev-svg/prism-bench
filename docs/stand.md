@@ -468,6 +468,33 @@ docker compose run --rm harness-cli real-generate --subject subjects/glm53flash-
   провайдера (ход перезапускается). Дальше — `prism real-run --candidate <out>/candidate --generation
   <out>/generation.json`, как для голого профиля.
 
+#### База и её индекс на стенде
+
+DT базы — эталонные данные стенда: храните её **вне** расходного `work` (например, `C:\prism-data\bases\`)
+вместе с файлом `.sha256` и короткой справкой об источнике. В `.env` стенда:
+
+```text
+PRISM_DATA_DIR=C:/prism-data
+PRISM_REAL_DT=C:\prism-data\bases\<имя>.dt
+```
+
+`PRISM_DATA_DIR` подключается в `harness-onec` только на чтение как `C:\prism-data`, а `PRISM_REAL_DT` —
+путь внутри контейнера; `real-run` и `real-nav-src` берут его, когда `--dt` не задан.
+
+Индекс навигатора строится по выгрузке той же базы, на которой идут проверки:
+
+```powershell
+docker compose run --rm harness-onec real-nav-src --name bp-index
+docker compose run --rm navigator-index
+docker compose restart navigator
+```
+
+`real-nav-src` разворачивает шаблон из DT (кэш тот же, что у `real-run`) и выгружает конфигурацию в
+`work/nav/real/<имя>` с отметкой `source.json` (хэш DT, платформа, число модулей). `navigator-index`
+собирает `work/nav/idx/<имя>.db` и пересобирает его только при смене выгрузки; индексы баз не стираются при
+пересборке синтетических задач (`nav-src`). Имя — проект навигатора для `real-generate --project`.
+Образ навигатора несёт `navigator-index.ps1` внутри: после его обновления — `docker compose build navigator`.
+
 ### 4.5. Слой скиллов
 
 ```yaml
