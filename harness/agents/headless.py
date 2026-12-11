@@ -255,7 +255,13 @@ class DeepSeekHarnessAgent(HeadlessAgent):
             ident["navigator_url"] = resolve_url(cfg["navigator_url"])
             ident["disabled_plugins"] = list(cls._disabled(cfg))
             ident["permission_mode"] = cfg.get("permission_mode", "workspace-write")
-            ident["skills"] = "layer" if cfg.get("skills") else "none"
+            # Свои скиллы DSH (dsh-doc, office*) каталог отдаёт только модели внутри сессии — не перечислены;
+            # names по поставке, для сверки совпадения имён со слоем, count не измерен.
+            ident["skills"] = {
+                "names": ["dsh-doc", "office", "office-docx", "office-pptx", "office-xlsx"],
+                "count": None,
+                "source": "поставка dsh (SKILL.md в пакетах), каталог сессии не опрошен",
+            }
         return ident
 
     @classmethod
