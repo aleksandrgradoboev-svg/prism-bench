@@ -15,7 +15,15 @@ from urllib.parse import urlsplit
 
 import yaml
 
-from harness.agents.base import AgentAdapter, AgentBudget, AgentOutcome, AgentSetup, AgentTask
+from harness.agents.base import (
+    AgentAdapter,
+    AgentBudget,
+    AgentOutcome,
+    AgentSetup,
+    AgentTask,
+    read_tree,
+    safe_relpath,
+)
 from harness.settings import credentials_env
 
 _OS_ENV = {"PATH", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "LANG", "LC_ALL"}
@@ -184,10 +192,14 @@ class HeadlessAgent(AgentAdapter):
             shutil.copyfile(conf["v8_project"], self.workspace / ".v8-project.json")
 
     def submit(self, task: AgentTask) -> None:
+        if task.collect and not self.full:
+            raise ValueError("сдача файлами требует полной среды (environment: full)")
+        self.task = task
         self.prompt = "\n\n".join(part for part in (task.system, task.prompt) if part)
-        # B/T: проект навигатора называет пользователь — той же строкой, что у DoC&coD
+        # B/T: проект навигатора называет пользователь — той же строкой, что у DoC&coD;
+        # реалистичный трек: проект — база задачи (task.project), а не id задачи
         if self.full and self.hint and self.setup.tools is not None:
-            self.prompt = f"{self.prompt}\n\n{self.hint.format(project=task.id)}"
+            self.prompt = f"{self.prompt}\n\n{self.hint.format(project=task.project or task.id)}"
 
     def _launch(self, budget: AgentBudget) -> tuple[list[str], str | None]:
         raise NotImplementedError
@@ -253,6 +265,12 @@ class HeadlessAgent(AgentAdapter):
         self.outcome.elapsed = monotonic() - started
 
     def collect(self) -> AgentOutcome:
+        task = getattr(self, "task", None)
+        if task is not None and task.collect and not self.outcome.invalid:
+            rel = safe_relpath(task.collect)
+            if rel is None:
+                raise ValueError(f"каталог сдачи вне каталога хода: {task.collect!r}")
+            read_tree(self.workspace / rel, self.outcome)
         return self.outcome
 
     def teardown(self) -> None:

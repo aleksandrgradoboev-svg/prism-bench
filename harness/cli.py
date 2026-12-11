@@ -468,12 +468,33 @@ def cmd_run_code_serve(args: argparse.Namespace) -> int:
 
 
 def cmd_real_generate(args: argparse.Namespace) -> int:
-    from harness.agents.real_task import generate_module
+    from harness.agents.real_task import generate_candidate, generate_module
 
-    try:
-        ready = generate_module(
-            args.task, args.template, args.out, agent_name=args.agent, model_key=args.model
+    full = args.subject is not None
+    if full and (args.agent or args.model or args.template):
+        console.print(
+            "--subject задаёт испытуемого целиком: --agent, --model и --template не нужны "
+            "(расширение в полной среде собирает агент)",
+            markup=False,
         )
+        return 2
+    if full and not args.project:
+        console.print("--subject требует --project: проект базы задачи в навигаторе", markup=False)
+        return 2
+    if not full and not (args.agent and args.model and args.template):
+        console.print(
+            "нужен --subject (полная среда) или --agent, --model и --template", markup=False
+        )
+        return 2
+    try:
+        if full:
+            ready = generate_candidate(
+                args.task, args.out, subject=args.subject, project=args.project
+            )
+        else:
+            ready = generate_module(
+                args.task, args.template, args.out, agent_name=args.agent, model_key=args.model
+            )
     except (OSError, ValueError) as error:
         console.print(str(error), markup=False)
         return 1
@@ -1251,15 +1272,23 @@ def build_parser() -> argparse.ArgumentParser:
     rc.set_defaults(func=cmd_run_code_serve)
 
     rg = sub.add_parser(
-        "real-generate", help="получить модуль реалистичной задачи через внешний CLI-агент"
+        "real-generate",
+        help="получить ответ реалистичной задачи: голый CLI-агент или испытуемый в полной среде",
     )
     rg.add_argument("--task", type=Path, required=True, help="текст задачи Markdown")
-    rg.add_argument(
-        "--template", type=Path, required=True, help="шаблон расширения с одним модулем"
-    )
     rg.add_argument("--out", type=Path, required=True, help="новый каталог ответа и расширения")
-    rg.add_argument("--agent", choices=["dsh", "zcode"], required=True)
-    rg.add_argument("--model", required=True, help="ключ модели из generation/models.yaml")
+    rg.add_argument(
+        "--subject",
+        help="манифест subjects/<имя>.yaml: полная среда (модель, агент, навигатор, скиллы)",
+    )
+    rg.add_argument(
+        "--project", help="с --subject: проект базы задачи в навигаторе (индекс БП, не id задачи)"
+    )
+    rg.add_argument(
+        "--template", type=Path, help="голый профиль: шаблон расширения с одним модулем"
+    )
+    rg.add_argument("--agent", choices=["dsh", "zcode"], help="голый профиль: CLI-агент")
+    rg.add_argument("--model", help="голый профиль: ключ модели из generation/models.yaml")
     rg.set_defaults(func=cmd_real_generate)
 
     rr = sub.add_parser(
