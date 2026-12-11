@@ -502,6 +502,40 @@ def cmd_real_generate(args: argparse.Namespace) -> int:
     return 0 if ready else 1
 
 
+def cmd_real_nav_src(args: argparse.Namespace) -> int:
+    """НАША команда (11.12.2026): выгрузка конфигурации базы реалистичного трека для навигатора.
+
+    work/nav/real/<имя> — отдельно от выгрузок синтетических задач (nav-src их стирает); индекс
+    собирает navigator-index, имя проекта навигатора = <имя> (real-generate --project)."""
+    from harness.execute.onec import local_runner as lr
+    from harness.execute.onec import realistic as rl
+    from harness.loaders import PRISM
+
+    if not re.fullmatch(r"[A-Za-z0-9][\w.-]{0,63}", args.name):
+        console.print("--name: латиница, цифры, точка, дефис, подчёркивание", markup=False)
+        return 2
+    if not args.dt:
+        console.print("нужен --dt или переменная PRISM_REAL_DT", markup=False)
+        return 2
+    exe = lr.find_platform()
+    if exe is None:
+        console.print(lr.unavailable_reason(), markup=False)
+        return 2
+    root = PRISM / "work" / "_onec" / "real"
+    try:
+        template = rl.prepare_template(Path(args.dt), root / "templates", exe)
+        mark = rl.dump_config_sources(template, PRISM / "work" / "nav" / "real" / args.name, exe)
+    except (OSError, RuntimeError) as error:
+        console.print(f"выгрузка: {error}", markup=False)
+        return 1
+    console.print(
+        f"work/nav/real/{args.name}: модулей {mark['modules']}, DT {mark['dt_sha256'][:16]}, "
+        f"платформа {mark['platform']}; дальше — docker compose run --rm navigator-index",
+        markup=False,
+    )
+    return 0
+
+
 def cmd_real_run(args: argparse.Namespace) -> int:
     """НАША команда (этап 9б-1): ход расширения кандидата на базе из DT (реалистичный трек)."""
     from uuid import uuid4
@@ -1295,7 +1329,12 @@ def build_parser() -> argparse.ArgumentParser:
         "real-run",
         help="этап 9б: ход расширения кандидата на базе из DT (реалистичный трек), тесты в отменяемой транзакции",
     )
-    rr.add_argument("--dt", required=True, help="DT базы (приносит пользователь)")
+    rr.add_argument(
+        "--dt",
+        default=os.environ.get("PRISM_REAL_DT") or None,
+        required=not os.environ.get("PRISM_REAL_DT"),
+        help="DT базы (приносит пользователь); по умолчанию — переменная PRISM_REAL_DT",
+    )
     rr.add_argument("--candidate", required=True, help="каталог исходников расширения кандидата")
     check_group = rr.add_mutually_exclusive_group(required=True)
     check_group.add_argument("--tests", help="модуль тестов задачи (ПризмаТесты, .bsl)")
@@ -1316,6 +1355,20 @@ def build_parser() -> argparse.ArgumentParser:
     rr.add_argument("--task", type=Path, help="исходный текст задачи для записи отпечатка")
     rr.add_argument("--generation", type=Path, help="generation.json из prism real-generate")
     rr.set_defaults(func=cmd_real_run)
+
+    rn = sub.add_parser(
+        "real-nav-src",
+        help="выгрузить конфигурацию базы реалистичного трека для индекса навигатора",
+    )
+    rn.add_argument(
+        "--dt",
+        default=os.environ.get("PRISM_REAL_DT") or None,
+        help="DT базы; по умолчанию — переменная PRISM_REAL_DT",
+    )
+    rn.add_argument(
+        "--name", required=True, help="имя проекта навигатора (real-generate --project)"
+    )
+    rn.set_defaults(func=cmd_real_nav_src)
 
     sp = sub.add_parser(
         "score-spec", help="этап 9б-3: оценить техпостановку и парный результат разработки"

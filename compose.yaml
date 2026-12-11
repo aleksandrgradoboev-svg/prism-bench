@@ -133,6 +133,9 @@ services:
       # Техжурнал для оси O: conf платформы в контейнере ничей, кроме нашего. На хосте НЕ задавать —
       # logcfg.xml подхватили бы все процессы 1С машины.
       PRISM_ONEC_TECHLOG: "1"
+      # DT реалистичного трека по умолчанию для real-run / real-nav-src — путь ВНУТРИ контейнера
+      # (C:\prism-data\…); эталонные данные стенда живут вне расходного work (решение 11.12.2026)
+      PRISM_REAL_DT: ${PRISM_REAL_DT:-}
     volumes:
       - type: bind
         source: ./results
@@ -140,6 +143,12 @@ services:
       - type: bind
         source: ./work
         target: C:\prism\work
+      # каталог эталонных данных стенда (DT баз реалистичного трека) — только чтение; без PRISM_DATA_DIR
+      # подключается ./work, который есть всегда (сервису от этого ничего не прибавляется)
+      - type: bind
+        source: ${PRISM_DATA_DIR:-./work}
+        target: C:\prism-data
+        read_only: true
 
   # НАВИГАТОР (этап 3): сменный MCP-слой испытуемого. Индекс — на задачу (work/nav/idx/<id>.db), имя
   # проекта = id задачи; генерация с ним: `harness generate … --navigator gyrfalcon` (navigators/gyrfalcon.yaml).
