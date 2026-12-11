@@ -48,6 +48,12 @@ class HeadlessAgent(AgentAdapter):
     enforced_limits = ("wall_s",)
 
     @classmethod
+    def _full_env(cls, cfg: dict) -> bool:
+        """Профиль «полная среда» (НАШЕ, 11.12.2026): навигатор, оболочка, файлы и слой скиллов — как у
+        агента со своим сервером. Без него CLI сдаёт голый текст модуля (профиль этапа 10)."""
+        return False
+
+    @classmethod
     def _command(cls) -> list[str]:
         raw = os.environ.get(cls.entry_env)
         if not raw or not Path(raw).is_absolute() or not Path(raw).is_file():
@@ -88,7 +94,9 @@ class HeadlessAgent(AgentAdapter):
 
     def prepare(self, setup: AgentSetup) -> None:
         super().prepare(setup)
-        if setup.tools is not None or setup.navigator or setup.skills is not None:
+        if not self._full_env(setup.config) and (
+            setup.tools is not None or setup.navigator or setup.skills is not None
+        ):
             raise ValueError("этот профиль CLI не поддерживает навигатор или внешний слой скиллов")
         access = setup.model_entry.access if setup.model_entry is not None else None
         if access is None or access.adapter != "openai_compat" or not access.endpoint:
@@ -224,6 +232,87 @@ class DeepSeekHarnessAgent(HeadlessAgent):
         "tool-web",
     )
 
+    # Полная среда: отключено только то, что уводит данные наружу (телеметрия, журнал сессий у вендора,
+    # веб). Оболочка, файлы, скиллы, подагенты — сам продукт, как у DoC&coD.
+    full_disabled_plugins = (
+        "session-log-deepseek",
+        "session-telemetry-otel",
+        "web-deepseek-api",
+        "tool-web",
+    )
+
+    @classmethod
+    def _full_env(cls, cfg: dict) -> bool:
+        return cfg.get("environment") == "full"
+
+    @classmethod
+    def identity(cls, cfg: dict) -> dict:
+        ident = super().identity(cfg)
+        if cls._full_env(cfg):
+            from harness.navigators.registry import resolve_url
+
+            ident["navigator"] = f"mcp:{cfg.get('navigator_name', 'gyrfalcon')}"
+            ident["navigator_url"] = resolve_url(cfg["navigator_url"])
+            ident["disabled_plugins"] = list(cls._disabled(cfg))
+            ident["permission_mode"] = cfg.get("permission_mode", "workspace-write")
+            # Свои скиллы DSH (dsh-doc, office*) каталог отдаёт только модели внутри сессии — не перечислены;
+            # names по поставке, для сверки совпадения имён со слоем, count не измерен.
+            ident["skills"] = {
+                "names": ["dsh-doc", "office", "office-docx", "office-pptx", "office-xlsx"],
+                "count": None,
+                "source": "поставка dsh (SKILL.md в пакетах), каталог сессии не опрошен",
+            }
+        return ident
+
+    @classmethod
+    def _disabled(cls, cfg: dict) -> tuple[str, ...]:
+        if not cls._full_env(cfg):
+            return cls.disabled_plugins
+        return tuple(cfg.get("disabled_plugins") or cls.full_disabled_plugins)
+
+    def prepare(self, setup: AgentSetup) -> None:
+        super().prepare(setup)
+        cfg = setup.config
+        self.full = self._full_env(cfg)
+        if self.full:
+            from harness.navigators.registry import resolve_url
+
+            if not cfg.get("navigator_url"):
+                raise ValueError("dsh: полной среде нужен navigator_url в agents/<имя>.yaml")
+            self.navigator_url = resolve_url(cfg["navigator_url"])
+            self.hint = cfg.get("project_hint", "")
+            if setup.skills is not None and not (cfg.get("skills") or {}).get("target"):
+                raise ValueError("доставка скиллов: в agents/<имя>.yaml нужен skills.target")
+
+    def start(self) -> None:
+        super().start()
+        if self.full and self.setup.skills is not None:
+            self._skills_copy()
+
+    def _skills_copy(self) -> None:
+        """Слой скиллов — в каталог хода, родной корень DSH `<проект>/.dsh/skills` (dsh-skill-filesystem);
+        реестр проекта cc-1c-skills (v8path учебной платформы) — в корень хода, как у DoC&coD."""
+        layer = self.setup.skills
+        conf = self.setup.config.get("skills") or {}
+        dst = self.workspace / Path(*conf["target"].replace("\\", "/").strip("/").split("/"))
+        shutil.copytree(layer.dir, dst)
+        (dst / ".prism-skills.json").unlink(missing_ok=True)
+        seen = sorted(p.parent.name for p in dst.glob("*/SKILL.md"))
+        missing = sorted(set(layer.names) - set(seen))
+        if missing:
+            raise ValueError(
+                f"доставка скиллов: в каталоге хода нет {len(missing)} из {len(layer.names)} "
+                f"({', '.join(missing[:5])})"
+            )
+        if conf.get("v8_project"):
+            shutil.copyfile(conf["v8_project"], self.workspace / ".v8-project.json")
+
+    def submit(self, task: AgentTask) -> None:
+        super().submit(task)
+        # B/T: проект навигатора называет пользователь — той же строкой, что у DoC&coD
+        if self.full and self.hint and self.setup.tools is not None:
+            self.prompt = f"{self.prompt}\n\n{self.hint.format(project=task.id)}"
+
     def _launch(self, budget: AgentBudget) -> tuple[list[str], str]:
         self.env["DSH_HOME"] = str(self.root / "home")
         self.env["DSH_TELEMETRY_DISABLED"] = "true"
@@ -235,8 +324,30 @@ class DeepSeekHarnessAgent(HeadlessAgent):
         if self.effort:
             model["reasoningEfforts"] = {self.effort: self.effort}
             selection["reasoningEffort"] = self.effort
+        extra = []
+        if self.full:
+            # навигатор стенда — MCP-клиентом самого DSH; не поднялся — ход падает (сбой стенда), а не
+            # идёт молча без инструментов
+            extra.append(
+                {
+                    "insert": [
+                        {
+                            "id": "mcp-navigator",
+                            "name": "@deepseek-ai/dsh-mcp-client",
+                            "config": {
+                                "serverName": self.setup.config.get("navigator_name", "gyrfalcon"),
+                                "transport": "streamable-http",
+                                "url": self.navigator_url,
+                                "failOnStartupError": True,
+                                "startupTimeoutMs": 60000,
+                            },
+                        }
+                    ]
+                }
+            )
         patch = [
-            *({"id": plugin, "disabled": True} for plugin in self.disabled_plugins),
+            *extra,
+            *({"id": plugin, "disabled": True} for plugin in self._disabled(self.setup.config)),
             {"id": "agent-default-model", "config": selection},
             {
                 "id": "llm-pi-ai",
@@ -261,7 +372,9 @@ class DeepSeekHarnessAgent(HeadlessAgent):
             "--patch",
             str(path),
             "--permission-mode",
-            "read-only",
+            self.setup.config.get("permission_mode", "workspace-write")
+            if self.full
+            else "read-only",
             "--approval-policy",
             "never",
             "--json",

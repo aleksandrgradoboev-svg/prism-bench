@@ -63,10 +63,20 @@ services:
         read_only: true
 
   # Внешние CLI запускаются в отдельных контейнерах на образе харнесса, с версионным runtime-томом.
+  # НАШЕ (11.12.2026): образ — харнесс поверх учебной платформы + PowerShell 7 (docker/cli/Dockerfile),
+  # та же среда исполнения, что у agent-docicod: в полной среде (agents/dsh-full.yaml) скрипты скиллов
+  # зовут 1cv8t. Тома results/work — чтобы `generate` из этого сервиса оставлял эксперимент и слой скиллов.
   harness-cli:
     profiles: [external-cli]
-    image: prism-harness:dev
+    build:
+      context: ./docker/cli
+      args:
+        BASE_IMAGE: prism-harness-onec:dev
+    image: prism-harness-cli:dev
     isolation: ${PRISM_ISOLATION:-hyperv}
+    env_file:
+      - path: .env
+        required: false
     environment:
       LITELLM_BASE_URL: ${LITELLM_BASE_URL:-}
       PRISM_CA_BUNDLE: ${PRISM_CA_FILE:+C:/certs/${PRISM_CA_FILE}}
@@ -74,7 +84,14 @@ services:
       PRISM_DSH_ENTRY: C:/agent-runtime/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js
       PRISM_ZCODE_ENTRY: C:/agent-runtime/zcode/glm/zcode.cjs
       PRISM_ZCODE_BUILTIN_CONFIG: C:/agent-runtime/zcode/zcode-builtin.json
+      PRISM_NAVIGATOR_URL: ${PRISM_NAVIGATOR_URL:-http://navigator:8788/mcp}
     volumes:
+      - type: bind
+        source: ./results
+        target: C:\prism\results
+      - type: bind
+        source: ./work
+        target: C:\prism\work
       - type: bind
         source: ${PRISM_CLI_RUNTIME_DIR:-./work/agent-runtimes}
         target: C:\agent-runtime
