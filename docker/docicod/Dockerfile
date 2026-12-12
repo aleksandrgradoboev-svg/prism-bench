@@ -26,6 +26,22 @@ RUN $url = \"https://github.com/PowerShell/PowerShell/releases/download/v$env:PW
     if ($got -ne $env:PWSH_SHA256) { throw \"pwsh: SHA256 не сошёлся: $got\" }; `
     Expand-Archive C:\pwsh.zip 'C:\Program Files\PowerShell\7'; Remove-Item C:\pwsh.zip
 
+# ripgrep — поиск opencode (glob, grep, список файлов скилла). Сервер ищет rg.exe в PATH, затем в своём bin, иначе
+# качает с GitHub — а контейнеру агента наружу можно только к шлюзу моделей. Без rg в образе glob висел до обрыва хода,
+# skill падал «ripgrep archive did not contain executable» (живой ход реалистичного трека 12.12.2026; по бинарю 2.1.44
+# — та же версия 15.1.0, что сервер качал бы сам). SHA256 — поле digest ассета релиза = файл .sha256 релиза.
+ARG RG_VERSION=15.1.0
+ARG RG_SHA256=124510b94b6baa3380d051fdf4650eaa80a302c876d611e9dba0b2e18d87493a
+RUN $name = \"ripgrep-$env:RG_VERSION-x86_64-pc-windows-msvc\"; `
+    Invoke-WebRequest \"https://github.com/BurntSushi/ripgrep/releases/download/$env:RG_VERSION/$name.zip\" -OutFile C:\rg.zip -UseBasicParsing; `
+    $got = (Get-FileHash C:\rg.zip -Algorithm SHA256).Hash.ToLower(); `
+    if ($got -ne $env:RG_SHA256) { throw \"ripgrep: SHA256 не сошёлся: $got\" }; `
+    Expand-Archive C:\rg.zip C:\rg-tmp; `
+    New-Item -ItemType Directory 'C:\Program Files\ripgrep' | Out-Null; `
+    Copy-Item \"C:\rg-tmp\$name\rg.exe\" 'C:\Program Files\ripgrep\rg.exe'; `
+    Remove-Item -Recurse -Force C:\rg.zip, C:\rg-tmp; `
+    & 'C:\Program Files\ripgrep\rg.exe' --version
+
 # Связка: ext/<каталог расширения>/, VERSION, SHA256 — сверяется до первого запуска.
 COPY bundle/ C:/docicod/
 COPY gen-config.js entry.ps1 C:/docicod/
@@ -35,7 +51,7 @@ RUN $exe = (Get-ChildItem C:\docicod\ext -Directory | Select-Object -First 1).Fu
     if ($got -ne $want) { throw \"opencode.exe: SHA256 $got, а в связке $want\" }; `
     & $exe --version
 
-ENV PATH="C:\Program Files\PowerShell\7;C:\Windows\system32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0"
+ENV PATH="C:\Program Files\PowerShell\7;C:\Program Files\ripgrep;C:\Windows\system32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0"
 # Реестр проекта для скриптов скиллов (формат cc-1c-skills): автопоиск платформы в них знает только
 # 1cv8\*\bin\1cv8.exe, учебную 1cv8t.exe находит лишь v8path. Адаптер кладёт файл в каталог хода вместе со
 # слоем скиллов (agents/docicod.yaml, skills.v8_project) — так платформу указывает и пользователь.
