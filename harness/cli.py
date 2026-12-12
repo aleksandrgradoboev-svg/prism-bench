@@ -481,6 +481,12 @@ def cmd_real_generate(args: argparse.Namespace) -> int:
     if full and not args.project:
         console.print("--subject требует --project: проект базы задачи в навигаторе", markup=False)
         return 2
+    if args.wall_s is not None and (not full or args.wall_s <= 0):
+        console.print(
+            "--wall-s — предел времени хода полной среды (с --subject), секунд больше нуля",
+            markup=False,
+        )
+        return 2
     if not full and not (args.agent and args.model and args.template):
         console.print(
             "нужен --subject (полная среда) или --agent, --model и --template", markup=False
@@ -489,7 +495,11 @@ def cmd_real_generate(args: argparse.Namespace) -> int:
     try:
         if full:
             ready = generate_candidate(
-                args.task, args.out, subject=args.subject, project=args.project
+                args.task,
+                args.out,
+                subject=args.subject,
+                project=args.project,
+                wall_s=args.wall_s,
             )
         else:
             ready = generate_module(
@@ -1317,6 +1327,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     rg.add_argument(
         "--project", help="с --subject: проект базы задачи в навигаторе (индекс БП, не id задачи)"
+    )
+    rg.add_argument(
+        "--wall-s",
+        type=float,
+        help="с --subject: предел времени хода, с (по умолчанию — бюджет агента из agents/*.yaml)",
     )
     rg.add_argument(
         "--template", type=Path, help="голый профиль: шаблон расширения с одним модулем"

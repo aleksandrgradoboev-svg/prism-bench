@@ -318,6 +318,23 @@ def test_full_generation_writes_extension_tree_and_fingerprint(tmp_path, monkeyp
     assert {"identity", "requested_model", "budget", "task_sha256"} <= set(report)
 
 
+def test_full_generation_wall_budget_overrides_agent_and_is_recorded(tmp_path, monkeypatch):
+    case = tmp_path / "task.md"
+    case.write_text("Заявка", encoding="utf-8")
+    budgets = []
+    _fake_subject(monkeypatch, {})
+    inner = real_task.run_agent
+    monkeypatch.setattr(
+        real_task, "run_agent", lambda a, s, t, b: (budgets.append(b), inner(a, s, t, b))[1]
+    )
+    monkeypatch.setattr(real_task, "_materialize_skills", lambda m, cfg, ident: (None, None))
+    out = tmp_path / "out"
+    real_task.generate_candidate(case, out, subject=SUBJECT, project="bp30", wall_s=1200)
+    assert budgets[0].wall_s == 1200
+    report = json.loads((out / "generation.json").read_text(encoding="utf-8"))
+    assert report["budget"]["wall_s"] == 1200  # идёт в отпечаток real-run
+
+
 def test_full_generation_without_configuration_is_no_candidate(tmp_path, monkeypatch):
     case = tmp_path / "task.md"
     case.write_text("Заявка", encoding="utf-8")
@@ -362,13 +379,16 @@ def test_cli_real_generate_profiles_do_not_mix(tmp_path):
 
     def ns(**kw):
         base = dict(task=tmp_path / "t.md", out=tmp_path / "o", subject=None, project=None)
-        base.update(template=None, agent=None, model=None)
+        base.update(template=None, agent=None, model=None, wall_s=None)
         base.update(kw)
         return argparse.Namespace(**base)
 
     assert cmd_real_generate(ns(subject=SUBJECT, agent="dsh", project="bp30")) == 2
     assert cmd_real_generate(ns(subject=SUBJECT)) == 2  # без --project
     assert cmd_real_generate(ns(agent="dsh", model="glm53_flash_litellm")) == 2  # без шаблона
+    # предел времени — только полной среде и только положительный
+    assert cmd_real_generate(ns(agent="dsh", model="m", template=tmp_path, wall_s=1200)) == 2
+    assert cmd_real_generate(ns(subject=SUBJECT, project="bp30", wall_s=0)) == 2
     assert not (tmp_path / "o").exists()
 
 

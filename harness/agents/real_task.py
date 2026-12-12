@@ -98,8 +98,13 @@ def generate_module(
     return valid
 
 
-def generate_candidate(task: Path, output: Path, *, subject: Path | str, project: str) -> bool:
-    """Полная среда: испытуемый из манифеста, ответ — дерево расширения из каталога хода."""
+def generate_candidate(
+    task: Path, output: Path, *, subject: Path | str, project: str, wall_s: float | None = None
+) -> bool:
+    """Полная среда: испытуемый из манифеста, ответ — дерево расширения из каталога хода.
+
+    wall_s — предел времени хода реалистичного трека поверх бюджета агента (agents/*.yaml общий с A/B/T,
+    его правка сдвинула бы их отпечатки); значение идёт в generation.json и в отпечаток прогона real-run."""
     from harness import subject as subj
     from harness.execute.onec.realistic import extension_name, tree_sha256
     from harness.navigators import registry as nav_registry
@@ -119,6 +124,8 @@ def generate_candidate(task: Path, output: Path, *, subject: Path | str, project
         )
     if not project.strip():
         raise ValueError("укажите --project: имя проекта базы задачи в навигаторе")
+    if wall_s is not None and wall_s <= 0:
+        raise ValueError("--wall-s: предел времени хода в секундах, больше нуля")
     catalog = load_generation()
     entry = catalog.models.get(manifest.model)
     if entry is None:
@@ -127,6 +134,8 @@ def generate_candidate(task: Path, output: Path, *, subject: Path | str, project
     prompt = _prompt(task)
     params = catalog.params["model_params"].get(manifest.model, {})
     budget = registry.budget(cfg, params.get("max_tokens") or catalog.params["max_tokens"])
+    if wall_s is not None:
+        budget = budget.model_copy(update={"wall_s": float(wall_s)})
 
     # отпечаток — тем же путём, что в экспериментах: навигатор и сервер агента опрашиваются до хода,
     # скиллы раскладываются до отпечатка (в него идёт хэш дерева)
