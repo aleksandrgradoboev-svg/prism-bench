@@ -207,6 +207,10 @@ class HeadlessAgent(AgentAdapter):
     def _result(self, stdout: str) -> AgentOutcome:
         raise NotImplementedError
 
+    def _partial(self, stdout: str) -> AgentOutcome:
+        """Ход оборван по времени: что агент успел вывести (журнал, шаги, токены). По умолчанию — ничего."""
+        return AgentOutcome()
+
     def wait(self, budget: AgentBudget) -> None:
         args, stdin = self._launch(budget)
         started = monotonic()
@@ -261,7 +265,17 @@ class HeadlessAgent(AgentAdapter):
                         os.killpg(proc.pid, signal.SIGKILL)
                     except ProcessLookupError:
                         pass
-                self.outcome = AgentOutcome(stopped_by="budget:wall")
+                # дочитать уже выведенное: без этого обрыв по времени стирал журнал хода целиком (12.12.2026 —
+                # DSH на реалистичной задаче: 1200 с, «0 шагов, 0 токенов», причина неизвестна)
+                try:
+                    tail, _ = proc.communicate(timeout=30)
+                except (subprocess.TimeoutExpired, ValueError, OSError):
+                    tail = ""
+                try:
+                    self.outcome = self._partial(tail or "")
+                except (ValueError, KeyError, TypeError):
+                    self.outcome = AgentOutcome()
+                self.outcome.stopped_by = "budget:wall"
         self.outcome.elapsed = monotonic() - started
 
     def collect(self) -> AgentOutcome:
@@ -400,6 +414,21 @@ class DeepSeekHarnessAgent(HeadlessAgent):
         finals = [event for event in events if event.get("type") == "final"]
         if len(finals) != 1 or not finals[0].get("text"):
             raise ValueError("в потоке событий отсутствует финальный ответ")
+        return self._from_events(events, finals[0])
+
+    def _partial(self, stdout: str) -> AgentOutcome:
+        """Обрыв по времени: события до обрыва; последняя строка может быть оборвана — её пропускаем."""
+        events = []
+        for line in stdout.splitlines():
+            if line.strip():
+                try:
+                    events.append(json.loads(line))
+                except json.JSONDecodeError:
+                    continue
+        return self._from_events(events, None)
+
+    @staticmethod
+    def _from_events(events: list[dict], final: dict | None) -> AgentOutcome:
         journal = [
             [event["tool"], event.get("input")]
             for event in events
@@ -411,13 +440,13 @@ class DeepSeekHarnessAgent(HeadlessAgent):
             if event.get("type") == "status" and event.get("phase") == "step_end"
         ]
         usage = [event.get("usage") or {} for event in steps]
-        reason = finals[0].get("reason")
+        reason = (final or {}).get("reason")
         if isinstance(reason, dict):
             reason = reason.get("kind")
         cached = sum(item.get("cacheReadTokens", 0) for item in usage)
         return AgentOutcome(
-            answer=finals[0]["text"],
-            stopped_by="answer",
+            answer=final["text"] if final else "",
+            stopped_by="answer" if final else "",
             finish_reason=reason or "",
             turns=len(steps),
             journal=journal,

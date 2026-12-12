@@ -33,6 +33,48 @@ def test_dsh_collects_structured_reason_and_usage():
     assert (result.tokens_input, result.tokens_output) == (10, 5)
 
 
+def test_dsh_partial_stream_keeps_journal_and_skips_torn_line():
+    output = "\n".join(
+        [
+            json.dumps({"type": "tool_call", "tool": "gyrfalcon_find", "input": {"q": 1}}),
+            json.dumps({"type": "status", "phase": "step_end", "usage": {"inputTokens": 7}}),
+            '{"type": "tool_call", "tool": "bash", "inp',  # оборвано на kill
+        ]
+    )
+    result = DeepSeekHarnessAgent()._partial(output)
+    assert result.journal == [["gyrfalcon_find", {"q": 1}]] and result.turns == 1
+    assert result.tokens_input == 7 and result.answer == "" and result.stopped_by == ""
+
+
+def test_timeout_keeps_what_agent_printed(tmp_path):
+    """Обрыв по времени не стирает журнал: адаптер дочитывает вывод убитого процесса."""
+    import os
+    import sys
+
+    from harness.agents.base import AgentBudget
+
+    script = tmp_path / "slow_agent.py"
+    script.write_text(
+        "import json, sys, time\n"
+        "print(json.dumps({'type': 'tool_call', 'tool': 'gyrfalcon_find', 'input': {}}), flush=True)\n"
+        "print(json.dumps({'type': 'status', 'phase': 'step_end', 'usage': {'outputTokens': 3}}),"
+        " flush=True)\n"
+        "time.sleep(60)\n",
+        encoding="utf-8",
+    )
+    agent = DeepSeekHarnessAgent()
+    agent.command = [sys.executable, str(script)]
+    agent.workspace = tmp_path
+    agent.env = dict(os.environ)
+    agent.secret = None
+    agent._launch = lambda budget: ([], None)
+    agent.wait(AgentBudget(wall_s=3))
+    out = agent.outcome
+    assert out.stopped_by == "budget:wall" and not out.invalid
+    assert out.journal == [["gyrfalcon_find", {}]] and out.turns == 1 and out.tokens_output == 3
+    assert out.elapsed < 50
+
+
 def test_zcode_collects_usage_without_discarding_reasoning_and_cache():
     result = ZCodeAgent()._result(
         json.dumps(
